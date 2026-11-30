@@ -118,7 +118,7 @@ spec:
         ingress.joshgordon.net/gateway: "true"
     spec:
       initContainers:
-        - image: ghcr.io/miniflux/miniflux:2.3.5-distroless
+        - image: ghcr.io/miniflux/miniflux:2.3.6-distroless
           name: miniflux-db-migrate
           args:
             - miniflux
@@ -127,7 +127,7 @@ spec:
             - secretRef:
                 name: miniflux-db
       containers:
-        - image: ghcr.io/miniflux/miniflux:2.3.5-distroless
+        - image: ghcr.io/miniflux/miniflux:2.3.6-distroless
           name: miniflux
           envFrom:
             - secretRef:
