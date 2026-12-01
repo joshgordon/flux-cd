@@ -28,6 +28,13 @@ spec:
               protocol: TCP
             - port: "8000"
               protocol: TCP
+    # API server pod proxy (kubectl cnpg status, kubectl get --raw .../proxy).
+    - fromEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
 
     # CNPG operator: status polling, failover, and triggering the plugin
     # (barman-cloud) backups via the instance manager.
