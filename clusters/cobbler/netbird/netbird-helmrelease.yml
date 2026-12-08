@@ -269,7 +269,7 @@ spec:
     dashboard:
       image:
         # renovate: datasource=docker depName=netbirdio/dashboard
-        tag: "v2.100.0"
+        tag: "v2.101.0"
 
       podLabels:
         ingress.joshgordon.net/gateway: "true"
