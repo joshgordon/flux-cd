@@ -1,0 +1,8 @@
+# The root flux-system Kustomization applies this file instead of walking the
+# directory, so plans/ (which needs ${K8S_NODE_VERSION} substituted) is only
+# applied by the system-upgrade-plans Kustomization.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - system-upgrade-controller.yml
+  - plans-sync.yml

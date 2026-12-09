@@ -1,0 +1,30 @@
+# Upgrades worker nodes one at a time onto the node image tagged
+# ${K8S_NODE_VERSION}, once the control plane Plan has finished the same
+# version (the prepare step waits for it). Same Job as the control plane:
+# drain, kubeadm upgrade node, bootc switch --apply.
+apiVersion: upgrade.cattle.io/v1
+kind: Plan
+metadata:
+  name: k8s-workers
+  namespace: system-upgrade
+spec:
+  concurrency: 1
+  version: ${K8S_NODE_VERSION}
+  serviceAccountName: k8s-node-upgrade
+  nodeSelector:
+    matchExpressions:
+      - key: node-role.kubernetes.io/control-plane
+        operator: DoesNotExist
+  cordon: true
+  # No Job deadline: a Job can wait a long time for Kured's lock or (workers)
+  # for the control plane, and reboots in the middle. k8s-node-upgrade has
+  # its own timeouts (drain, Kured's lock, API server).
+  jobActiveDeadlineSecs: 0
+  prepare:
+    image: ghcr.io/joshgordon/almalinux-k8s-bootc-cluster
+    command: ["/usr/libexec/k8s-node-upgrade"]
+    args: ["wait-for-plan", "k8s-control-plane"]
+  upgrade:
+    image: ghcr.io/joshgordon/almalinux-k8s-bootc-cluster
+    command: ["/usr/libexec/k8s-node-upgrade"]
+    args: ["job"]
