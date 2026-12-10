@@ -11,7 +11,7 @@ spec:
   interval: 1h
   url: oci://ghcr.io/kitstream/helms/netbird
   ref:
-    tag: "0.8.0"
+    tag: "0.8.1"
   layerSelector:
     mediaType: "application/vnd.cncf.helm.chart.content.v1.tar+gzip"
     operation: copy
