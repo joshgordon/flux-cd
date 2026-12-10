@@ -295,7 +295,7 @@ endpoints:
       - "[CONNECTED] == true"
     alerts:
       - type: slack
-        failure-threshold: 2
+        failure-threshold: 5
 
   - name: cobbler-cp02
     group: Cobbler
@@ -307,7 +307,7 @@ endpoints:
       - "[CONNECTED] == true"
     alerts:
       - type: slack
-        failure-threshold: 2
+        failure-threshold: 5
 
   - name: cobbler-n01
     group: Cobbler
@@ -319,7 +319,7 @@ endpoints:
       - "[CONNECTED] == true"
     alerts:
       - type: slack
-        failure-threshold: 2
+        failure-threshold: 5
 
   - name: cobbler-n02
     group: Cobbler
@@ -331,7 +331,7 @@ endpoints:
       - "[CONNECTED] == true"
     alerts:
       - type: slack
-        failure-threshold: 2
+        failure-threshold: 5
 
   - name: cobbler-n03
     group: Cobbler
@@ -343,7 +343,7 @@ endpoints:
       - "[CONNECTED] == true"
     alerts:
       - type: slack
-        failure-threshold: 2
+        failure-threshold: 5
 
   - name: cobbler-bob
     group: Cobbler
@@ -355,7 +355,7 @@ endpoints:
       - "[CONNECTED] == true"
     alerts:
       - type: slack
-        failure-threshold: 2
+        failure-threshold: 5
 
   - name: cobbler-mel
     group: Cobbler
@@ -367,7 +367,7 @@ endpoints:
       - "[CONNECTED] == true"
     alerts:
       - type: slack
-        failure-threshold: 2
+        failure-threshold: 5
 
   - name: cobbler-krusty
     group: Cobbler
@@ -379,7 +379,7 @@ endpoints:
       - "[CONNECTED] == true"
     alerts:
       - type: slack
-        failure-threshold: 2
+        failure-threshold: 5
 
   - name: cobbler-teeny
     group: Cobbler
@@ -391,4 +391,4 @@ endpoints:
       - "[CONNECTED] == true"
     alerts:
       - type: slack
-        failure-threshold: 2
+        failure-threshold: 5
