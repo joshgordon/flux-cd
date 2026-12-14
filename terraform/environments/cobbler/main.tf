@@ -21,19 +21,43 @@ module "external_secrets_vault_role" {
   ]
 }
 
-# Backs the OpenBao agent injector annotations on the grafana-alloy DaemonSet
-# (see clusters/cobbler/grafana-cloud/grafana-cloud.yml) - Alloy reads its
-# Grafana Cloud remote_write/Loki credentials from files the injector writes,
-# rather than through an ExternalSecret.
-module "grafana_alloy_vault_role" {
+# Backs the OpenBao agent injector annotations on the Grafana pod (see
+# clusters/cobbler/monitoring/victoria-metrics.yml). Grafana reads its admin
+# password and Authentik OIDC client credentials from files the injector
+# writes, so they never become Kubernetes Secrets.
+module "grafana_vault_role" {
   source = "../../modules/vault-k8s-app-role"
 
-  app_name  = "grafana-alloy"
-  namespace = "grafana-cloud"
+  app_name  = "grafana"
+  namespace = "monitoring"
 
   policy_rules = [
     {
-      path         = "secret/data/grafana-cloud"
+      path         = "secret/data/monitoring/grafana"
+      capabilities = ["read"]
+    },
+  ]
+}
+
+# The monitoring namespace's own External Secrets SecretStore (see
+# clusters/cobbler/monitoring/secrets.yml). Scoped to just the secrets the
+# stack needs as Kubernetes Secrets, so they survive OpenBao being sealed:
+#   alertmanager - Slack webhook
+#   ingest       - per-host static bearer tokens for hosts that push metrics
+#                  and logs in through vmauth (Home Assistant, Frigate, 730xd)
+module "monitoring_secret_store_vault_role" {
+  source = "../../modules/vault-k8s-app-role"
+
+  app_name  = "monitoring-secret-store"
+  namespace = "monitoring"
+
+  policy_rules = [
+    {
+      path         = "secret/data/monitoring/alertmanager"
+      capabilities = ["read"]
+    },
+    {
+      path         = "secret/data/monitoring/ingest"
       capabilities = ["read"]
     },
   ]

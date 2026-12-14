@@ -1,0 +1,8 @@
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    # Grafana is served on the external gateway (grafana.joshgordon.app).
+    gateway.joshgordon.net/external: "true"

@@ -1,0 +1,219 @@
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: victoriametrics
+  namespace: flux-system
+spec:
+  interval: 10m
+  url: https://victoriametrics.github.io/helm-charts/
+---
+# Monitoring stack: VictoriaMetrics operator + VMSingle (metrics), VLSingle
+# (logs), VMAgent (scraping), VLAgent (pod log collection), VMAlert,
+# Alertmanager (-> Slack), Grafana, node-exporter and kube-state-metrics.
+#
+# Storage is single-node on Longhorn. If the node holding VMSingle reboots,
+# Longhorn reattaches the volume elsewhere; vmagent buffers to disk meanwhile
+# and backfills, so metrics don't get a gap.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: victoria-metrics
+  namespace: flux-system
+spec:
+  interval: 10m
+  releaseName: victoria-metrics
+  targetNamespace: monitoring
+  storageNamespace: flux-system
+  timeout: 15m
+  chart:
+    spec:
+      chart: victoria-metrics-k8s-stack
+      version: "0.100.2"
+      sourceRef:
+        kind: HelmRepository
+        name: victoriametrics
+        namespace: flux-system
+      interval: 10m
+  install:
+    crds: Create
+  upgrade:
+    crds: CreateReplace
+  values:
+    fullnameOverride: vm
+
+    # --- Storage --------------------------------------------------------------
+    vmsingle:
+      spec:
+        retentionPeriod: 90d
+        storage:
+          storageClassName: longhorn
+          resources:
+            requests:
+              storage: 50Gi
+
+    vlsingle:
+      enabled: true
+      spec:
+        retentionPeriod: 30d
+        extraArgs:
+          # Drop the oldest logs before the volume fills, whatever the
+          # retention period says.
+          retention.maxDiskSpaceUsageBytes: 25GiB
+        storage:
+          storageClassName: longhorn
+          resources:
+            requests:
+              storage: 30Gi
+
+    # --- Collection -----------------------------------------------------------
+    vmagent:
+      spec:
+        externalLabels:
+          cluster: cobbler
+
+    # Pod logs from every node -> VLSingle.
+    vlagent:
+      enabled: true
+
+    # kubeadm binds these to 127.0.0.1 (--bind-address / --listen-metrics-urls),
+    # so they can't be scraped from a pod. Disabling them also drops their
+    # "down" alert rules. Re-enable after exposing them in the static pod
+    # manifests on the control-plane nodes.
+    kubeControllerManager:
+      enabled: false
+    kubeScheduler:
+      enabled: false
+    kubeEtcd:
+      enabled: false
+
+    # --- Alerting -------------------------------------------------------------
+    alertmanager:
+      spec:
+        # From the ExternalSecret in secrets.yml; mounted at
+        # /etc/vm/secrets/alertmanager-slack/.
+        secrets:
+          - alertmanager-slack
+      config:
+        route:
+          receiver: slack
+          group_by: ["alertname", "namespace"]
+          group_wait: 30s
+          group_interval: 5m
+          repeat_interval: 12h
+          routes:
+            # Always-firing / meta alerts: don't page.
+            - matchers:
+                - alertname=~"Watchdog|InfoInhibitor"
+              receiver: blackhole
+        inhibit_rules:
+          - source_matchers:
+              - severity=critical
+            target_matchers:
+              - severity=~"warning|info"
+            equal: ["cluster", "namespace", "alertname"]
+          - source_matchers:
+              - severity=warning
+            target_matchers:
+              - severity=info
+            equal: ["cluster", "namespace", "alertname"]
+          - source_matchers:
+              - alertname=InfoInhibitor
+            target_matchers:
+              - severity=info
+            equal: ["cluster", "namespace"]
+        receivers:
+          - name: blackhole
+          - name: slack
+            slack_configs:
+              - api_url_file: /etc/vm/secrets/alertmanager-slack/webhook_url
+                send_resolved: true
+                title: '{{ template "slack.monzo.title" . }}'
+                icon_emoji: '{{ template "slack.monzo.icon_emoji" . }}'
+                color: '{{ template "slack.monzo.color" . }}'
+                text: '{{ template "slack.monzo.text" . }}'
+
+    # --- Grafana --------------------------------------------------------------
+    grafana:
+      fullnameOverride: grafana
+      serviceAccount:
+        create: true
+        # Bound to the OpenBao role module.grafana_vault_role.
+        name: grafana
+
+      # SQLite on a RWO volume, so no rolling updates.
+      deploymentStrategy:
+        type: Recreate
+      persistence:
+        enabled: true
+        type: pvc
+        storageClassName: longhorn
+        size: 2Gi
+
+      plugins:
+        - victoriametrics-metrics-datasource
+        - victoriametrics-logs-datasource
+
+      podLabels:
+        # Admitted by the gateway-backends CiliumClusterwideNetworkPolicy.
+        ingress.joshgordon.net/gateway: "true"
+
+      podAnnotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "grafana-role"
+        # The injector's default address is the in-cluster service, but
+        # OpenBao's certificate only names vault.cobbler.gordns.net.
+        vault.hashicorp.com/tls-server-name: "vault.cobbler.gordns.net"
+        # Static secrets: write them once at start, no renewal sidecar.
+        vault.hashicorp.com/agent-pre-populate-only: "true"
+        vault.hashicorp.com/agent-inject-secret-admin_password: "secret/data/monitoring/grafana"
+        vault.hashicorp.com/agent-inject-template-admin_password: |
+          {{- with secret "secret/data/monitoring/grafana" -}}
+          {{- .Data.data.admin_password -}}
+          {{- end -}}
+        vault.hashicorp.com/agent-inject-secret-oidc_client_id: "secret/data/monitoring/grafana"
+        vault.hashicorp.com/agent-inject-template-oidc_client_id: |
+          {{- with secret "secret/data/monitoring/grafana" -}}
+          {{- .Data.data.oidc_client_id -}}
+          {{- end -}}
+        vault.hashicorp.com/agent-inject-secret-oidc_client_secret: "secret/data/monitoring/grafana"
+        vault.hashicorp.com/agent-inject-template-oidc_client_secret: |
+          {{- with secret "secret/data/monitoring/grafana" -}}
+          {{- .Data.data.oidc_client_secret -}}
+          {{- end -}}
+
+      # Admin password from the injected file. Setting these also stops the
+      # chart from creating its own admin Secret.
+      env:
+        GF_SECURITY_ADMIN_USER: admin
+        # Not GF_..._PASSWORD__FILE: that relies on /run.sh, which the
+        # distroless Grafana image doesn't have.
+        GF_SECURITY_ADMIN_PASSWORD: $__file{/vault/secrets/admin_password}
+
+      # The sidecars normally call Grafana's reload API with the admin
+      # credentials from that Secret. Without it: datasources load at startup,
+      # and dashboards are picked up by Grafana re-reading the folder itself.
+      sidecar:
+        datasources:
+          skipReload: true
+          initDatasources: true
+        dashboards:
+          skipReload: true
+
+      grafana.ini:
+        server:
+          root_url: https://grafana.joshgordon.app
+        auth:
+          signout_redirect_url: https://auth.joshgordon.app/application/o/grafana/end-session/
+        auth.generic_oauth:
+          enabled: true
+          name: Authentik
+          client_id: $__file{/vault/secrets/oidc_client_id}
+          client_secret: $__file{/vault/secrets/oidc_client_secret}
+          scopes: openid profile email
+          auth_url: https://auth.joshgordon.app/application/o/authorize/
+          token_url: https://auth.joshgordon.app/application/o/token/
+          api_url: https://auth.joshgordon.app/application/o/userinfo/
+          use_pkce: true
+          # Authentik group -> Grafana role. Everyone else gets Viewer.
+          role_attribute_path: contains(groups, 'authentik Admins') && 'Admin' || 'Viewer'

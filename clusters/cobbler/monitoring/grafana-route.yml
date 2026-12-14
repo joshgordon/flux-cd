@@ -1,0 +1,19 @@
+---
+# Grafana on the external gateway. Login is Authentik OIDC (configured in
+# victoria-metrics.yml); the Kyverno policy adds the CrowdSec bouncer in front.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  parentRefs:
+    - name: external
+      namespace: external-gateway
+  hostnames:
+    - grafana.joshgordon.app
+  rules:
+    - backendRefs:
+        # Service created by the Grafana subchart (grafana.fullnameOverride).
+        - name: grafana
+          port: 80
