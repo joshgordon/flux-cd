@@ -52,6 +52,13 @@ spec:
   affinity:
     topologyKey: failure-domain.gordns.net
     podAntiAffinityType: required
+  # A replica isn't Ready until it's streaming and within maximumLag of the
+  # primary. The replica PDB counts only Ready pods, so kured can't drain the
+  # next node while a just-rebooted replica is still catching up.
+  probes:
+    readiness:
+      type: streaming
+      maximumLag: 16Mi
   plugins:
     - name: barman-cloud.cloudnative-pg.io
       isWALArchiver: true
