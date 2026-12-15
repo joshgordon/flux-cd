@@ -75,6 +75,10 @@ spec:
     # Pod logs from every node -> VLSingle.
     vlagent:
       enabled: true
+      spec:
+        # Run on every node, including the tainted control-plane nodes.
+        tolerations:
+          - operator: Exists
 
     # kubeadm binds these to 127.0.0.1 (--bind-address / --listen-metrics-urls),
     # so they can't be scraped from a pod. Disabling them also drops their
@@ -197,6 +201,9 @@ spec:
         datasources:
           skipReload: true
           initDatasources: true
+          # The init container uses watchMethod too; WATCH never exits, which
+          # blocks the rest of the pod's init containers. LIST once and exit.
+          watchMethod: LIST
         dashboards:
           skipReload: true
 
