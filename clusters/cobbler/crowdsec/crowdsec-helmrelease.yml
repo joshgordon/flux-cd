@@ -18,6 +18,39 @@ spec:
       sourceRef:
         kind: HelmRepository
         name: crowdsec
+  # The chart's agent init container runs `cscli lapi register` once, with no
+  # timeout. After a node reboot it can hang for good on a connection opened
+  # before the node's networking was back, leaving the agent stuck in Init
+  # (KubePodNotReady). It also re-registers under the pod name, which the
+  # LAPI rejects if a stale machine of that name is left over from an
+  # unclean shutdown. Replace it: retry with a timeout, and register under a
+  # name unique to this start. Old names are cleaned up by unregister_on_exit
+  # or agents_autodelete (config below).
+  postRenderers:
+    - kustomize:
+        patches:
+          - target:
+              kind: DaemonSet
+              name: crowdsec-agent
+            patch: |
+              - op: test
+                path: /spec/template/spec/initContainers/0/name
+                value: wait-for-lapi-and-register
+              - op: replace
+                path: /spec/template/spec/initContainers/0/command
+                value:
+                  - sh
+                  - -c
+                  - |
+                    until nc -z -w 3 "$LAPI_HOST" "$LAPI_PORT"; do echo waiting for lapi to start; sleep 5; done
+                    ln -sfn /staging/etc/crowdsec /etc/crowdsec
+                    machine="$USERNAME-$(date +%s)"
+                    until timeout 30 cscli lapi register --machine "$machine" -u "$LAPI_URL" --token "$REGISTRATION_TOKEN"; do
+                      echo "register as $machine failed or timed out; retrying"
+                      sleep 5
+                      machine="$USERNAME-$(date +%s)"
+                    done
+                    cp /etc/crowdsec/local_api_credentials.yaml /tmp_config/local_api_credentials.yaml
   values:
     # How container log lines are framed on disk. Set to "docker" if your
     # nodes don't run containerd.
