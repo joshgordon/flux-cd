@@ -115,6 +115,44 @@ spec:
     kubeEtcd:
       enabled: false
 
+    # Cardinality trims. The API servers and kubelets export large histograms
+    # nothing here uses: no bundled rule or dashboard references the metrics
+    # dropped below (checked against the live VMRules and dashboards). Kept on
+    # purpose: apiserver_request_sli_duration_seconds_bucket (SLO alert rules),
+    # apiserver_request_duration_seconds_bucket (API Server dashboard),
+    # kubelet_runtime_operations_* and storage_operation_* (kubelet dashboard).
+    # Lists replace the chart's, so the chart's own entries are repeated.
+    kubeApiServer:
+      vmScrape:
+        spec:
+          endpoints:
+            - bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+              port: https
+              scheme: https
+              tlsConfig:
+                caFile: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+                serverName: kubernetes
+              metricRelabelConfigs:
+                - action: drop
+                  source_labels: [__name__]
+                  regex: (etcd_request_duration_seconds_bucket|apiserver_request_body_size_bytes_bucket|apiserver_response_sizes_bucket|apiserver_watch_list_duration_seconds_bucket|apiserver_watch_cache_read_wait_seconds_bucket|apiserver_watch_events_sizes_bucket)
+    kubelet:
+      vmScrape:
+        spec:
+          metricRelabelConfigs:
+            # chart defaults
+            - action: labeldrop
+              regex: (uid)
+            - action: labeldrop
+              regex: (id|name)
+            - action: drop
+              source_labels: [__name__]
+              regex: (rest_client_request_duration_seconds_bucket|rest_client_request_duration_seconds_sum|rest_client_request_duration_seconds_count)
+            # ours
+            - action: drop
+              source_labels: [__name__]
+              regex: (prober_probe_duration_seconds_bucket|container_tasks_state|container_memory_failures_total)
+
     # --- Alerting -------------------------------------------------------------
     alertmanager:
       spec:

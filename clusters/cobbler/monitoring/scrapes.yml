@@ -140,7 +140,10 @@ spec:
     matchLabels:
       k8s-app: cilium-envoy
   podMetricsEndpoints:
+    # ~70k series, mostly per-upstream histograms: every 60s rather than the
+    # default 20s keeps disk use down. Fine for anything but sub-minute detail.
     - port: envoy-metrics
+      interval: 60s
 ---
 # CloudNativePG: every instance's exporter (:9187) in both clusters, and the
 # operator. The instances are allowed in by shared-pg-ingress and
