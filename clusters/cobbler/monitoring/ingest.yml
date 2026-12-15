@@ -138,7 +138,8 @@ spec:
           port: 8427
 ---
 # The gateway label above puts vmauth under the cluster-wide gateway-backends
-# default-deny; let vmagent scrape its metrics.
+# default-deny; let vmagent scrape its metrics, and those of the operator's
+# config-reloader sidecar (8435).
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -157,6 +158,8 @@ spec:
       toPorts:
         - ports:
             - port: "8427"
+              protocol: TCP
+            - port: "8435"
               protocol: TCP
 ---
 # Push has no scrape of its own to go "down", so alert on silence instead.
