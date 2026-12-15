@@ -254,6 +254,14 @@ spec:
               editable: false
               options:
                 path: /var/lib/grafana/dashboards/unifi
+            - name: platform
+              orgId: 1
+              folder: Platform
+              type: file
+              disableDeletion: true
+              editable: false
+              options:
+                path: /var/lib/grafana/dashboards/platform
       dashboards:
         unifi:
           unifi-client-insights:
@@ -279,6 +287,23 @@ spec:
           unifi-uap-insights:
             gnetId: 11314
             revision: 10
+            datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
+        platform:
+          cilium-agent:
+            gnetId: 16611
+            revision: 1
+            datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
+          cilium-operator:
+            gnetId: 16612
+            revision: 1
+            datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
+          # Picks its data source from a dashboard variable.
+          cert-manager:
+            gnetId: 20842
+            revision: 3
+          crowdsec:
+            gnetId: 21419
+            revision: 6
             datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
 
       grafana.ini:

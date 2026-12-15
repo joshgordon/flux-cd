@@ -1,0 +1,143 @@
+---
+# Scrape configs for in-cluster components outside the monitoring stack.
+#
+# Charts' `serviceMonitor.enabled` flags don't work here: they create
+# Prometheus Operator objects, and those CRDs aren't installed. Write VM
+# scrape objects here instead. They live in this namespace and reach out with
+# namespaceSelector.
+#
+# A target behind a default-deny policy (CrowdSec, the gateway-backends
+# policy, Postgres) also needs an ingress allowance for vmagent:
+#   app.kubernetes.io/name: vmagent, app.kubernetes.io/instance: vm
+
+# Flux controllers, including tofu-controller. Controller-runtime and
+# gotk_reconcile_* metrics. flux-system's allow-scraping policy already
+# admits :8080 from any namespace.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: flux
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [flux-system]
+  selector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values:
+          - helm-controller
+          - kustomize-controller
+          - notification-controller
+          - source-controller
+  podMetricsEndpoints:
+    - port: http-prom
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: tofu-controller
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [flux-system]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: tofu-controller
+  podMetricsEndpoints:
+    - port: http-prom
+---
+# cert-manager controller, cainjector and webhook. Certificate expiry comes
+# from the controller (certmanager_certificate_expiration_timestamp_seconds).
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: cert-manager
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [cert-manager]
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: cert-manager-cert-manager
+  podMetricsEndpoints:
+    - port: http-metrics
+---
+# kured: kured_reboot_required per node.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: kured
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [kube-system]
+  selector:
+    matchLabels:
+      name: kured
+  podMetricsEndpoints:
+    - port: metrics
+---
+# CrowdSec agents, LAPI and AppSec. Allowed in by crowdsec-metrics in
+# clusters/cobbler/crowdsec/crowdsec-netpol.yml.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: crowdsec
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [crowdsec]
+  selector:
+    matchLabels:
+      k8s-app: crowdsec
+  podMetricsEndpoints:
+    - port: metrics
+      # One "type" label (agent/lapi/appsec) for the dashboards.
+      relabelConfigs:
+        - source_labels: [__meta_kubernetes_pod_label_type]
+          target_label: type
+---
+# Cilium agent (:9962, enabled by prometheus.enabled in cilium.yml), operator
+# (:9963) and Envoy (:9964). All host-network, so these scrape the node IP.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: cilium-agent
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [kube-system]
+  selector:
+    matchLabels:
+      k8s-app: cilium
+  podMetricsEndpoints:
+    - port: prometheus
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: cilium-operator
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [kube-system]
+  selector:
+    matchLabels:
+      io.cilium/app: operator
+  podMetricsEndpoints:
+    - port: prometheus
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: cilium-envoy
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [kube-system]
+  selector:
+    matchLabels:
+      k8s-app: cilium-envoy
+  podMetricsEndpoints:
+    - port: envoy-metrics

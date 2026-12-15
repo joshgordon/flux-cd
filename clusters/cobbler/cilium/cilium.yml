@@ -44,6 +44,10 @@ spec:
       enabled: true
     operator:
       replicas: 1
+    # Agent metrics on :9962, scraped by vmagent
+    # (clusters/cobbler/monitoring/scrapes.yml).
+    prometheus:
+      enabled: true
     routingMode: tunnel
     tunnelProtocol: vxlan
     gatewayAPI:
