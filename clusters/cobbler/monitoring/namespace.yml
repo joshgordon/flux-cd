@@ -6,3 +6,5 @@ metadata:
   labels:
     # Grafana is served on the external gateway (grafana.joshgordon.app).
     gateway.joshgordon.net/external: "true"
+    # Push ingest for hosts outside the cluster (ingest.cobbler.gordns.net).
+    gateway.joshgordon.net/internal: "true"

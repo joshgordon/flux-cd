@@ -1,0 +1,128 @@
+---
+# Push ingest for hosts outside the cluster: https://ingest.cobbler.gordns.net
+#
+# Each pushing host gets a VMUser with its own bearer token (OpenBao
+# secret/monitoring/ingest, synced to Secret ingest-tokens in secrets.yml).
+# vmauth only routes a token to the write endpoints, and stamps every metric
+# and log line with host=<name>, so a host can't write under another's name.
+#
+# Client endpoints (Bearer <token>):
+#   metrics: /api/v1/write                     (Prometheus remote_write)
+#   logs:    /insert/loki/api/v1/push          (Loki push, e.g. Alloy loki.write)
+#            /insert/opentelemetry/v1/logs     (OTLP)
+#
+# Configs for the hosts themselves live outside this repo.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMAuth
+metadata:
+  name: ingest
+  namespace: monitoring
+spec:
+  replicaCount: 1
+  userSelector:
+    matchLabels:
+      monitoring.joshgordon.net/ingest: "true"
+  podMetadata:
+    labels:
+      ingress.joshgordon.net/gateway: "true"
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMUser
+metadata:
+  name: homeassistant
+  namespace: monitoring
+  labels:
+    monitoring.joshgordon.net/ingest: "true"
+spec:
+  tokenRef:
+    name: ingest-tokens
+    key: homeassistant
+  targetRefs:
+    - crd:
+        kind: VMSingle
+        name: vm
+        namespace: monitoring
+      paths: ["/api/v1/write"]
+      target_path_suffix: "?extra_label=host=homeassistant"
+    - crd:
+        kind: VLSingle
+        name: vm
+        namespace: monitoring
+      paths:
+        - /insert/loki/api/v1/push
+        - /insert/opentelemetry/v1/logs
+      target_path_suffix: "?extra_fields=host=homeassistant"
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ingest
+  namespace: monitoring
+spec:
+  parentRefs:
+    - name: internal
+      namespace: internal-gateway
+      sectionName: https
+  hostnames:
+    - ingest.cobbler.gordns.net
+  rules:
+    - backendRefs:
+        - name: vmauth-ingest
+          port: 8427
+---
+# The gateway label above puts vmauth under the cluster-wide gateway-backends
+# default-deny; let vmagent scrape its metrics.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: vmauth-ingest-scrape
+  namespace: monitoring
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: vmauth
+      app.kubernetes.io/instance: ingest
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: vmagent
+            app.kubernetes.io/instance: vm
+      toPorts:
+        - ports:
+            - port: "8427"
+              protocol: TCP
+---
+# Push has no scrape of its own to go "down", so alert on silence instead.
+# Alloy's scrape of the host forwards its own `up` series.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: ingest
+  namespace: monitoring
+spec:
+  groups:
+    - name: ingest
+      rules:
+        - alert: IngestHostSilent
+          expr: |
+            absent_over_time(up{host="homeassistant"}[10m])
+          labels:
+            severity: warning
+            host: homeassistant
+          annotations:
+            summary: "No metrics pushed from homeassistant for 10 minutes."
+            description: "Check Alloy on the host and https://ingest.cobbler.gordns.net."
+        - alert: IngestTargetDown
+          expr: up{host!=""} == 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.host }}: Alloy can't scrape {{ $labels.job }}."
+            description: "Alloy on {{ $labels.host }} is pushing, but its scrape of {{ $labels.instance }} is failing."
