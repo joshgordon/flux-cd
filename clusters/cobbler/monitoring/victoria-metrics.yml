@@ -95,6 +95,14 @@ spec:
         # Run on every node, including the tainted control-plane nodes.
         tolerations:
           - operator: Exists
+        extraArgs:
+          # JSON logs are split into fields; the first of these that exists
+          # becomes the message. Defaults are message,msg,log - Authentik
+          # (structlog) uses "event".
+          kubernetesCollector.msgField: "message,msg,log,event"
+          # Logs with none of them (Envoy access logs are pure fields) get
+          # this instead of a long "missing _msg field" URL.
+          defaultMsgValue: "(structured log, see fields)"
 
     # kubeadm binds these to 127.0.0.1 (--bind-address / --listen-metrics-urls),
     # so they can't be scraped from a pod. Disabling them also drops their
