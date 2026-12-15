@@ -147,3 +147,15 @@ spec:
     # UnPoller queries the consoles on every scrape; 30s is plenty.
     - port: metrics
       interval: 30s
+      # Both consoles call their only site "Default (default)", so the
+      # dashboards' Site dropdown can't tell the houses apart. Name the site
+      # after the console it came from instead.
+      metricRelabelConfigs:
+        - source_labels: [source]
+          regex: https://10\.3\.14\.1
+          target_label: site_name
+          replacement: main
+        - source_labels: [source]
+          regex: https://10\.3\.64\.1
+          target_label: site_name
+          replacement: remote
