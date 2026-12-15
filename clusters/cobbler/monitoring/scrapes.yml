@@ -141,3 +141,104 @@ spec:
       k8s-app: cilium-envoy
   podMetricsEndpoints:
     - port: envoy-metrics
+---
+# CloudNativePG: every instance's exporter (:9187) in both clusters, and the
+# operator. The instances are allowed in by shared-pg-ingress and
+# authentik-pg-ingress.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: cnpg-instances
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [postgres, authentik]
+  selector:
+    matchLabels:
+      cnpg.io/podRole: instance
+  podMetricsEndpoints:
+    - port: metrics
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: cnpg-operator
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [cnpg-system]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cloudnative-pg
+  podMetricsEndpoints:
+    - port: metrics
+---
+# Longhorn: each longhorn-manager reports its own node's volumes and disks,
+# so scrape every pod rather than the load-balanced longhorn-backend Service.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: longhorn-manager
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [longhorn-system]
+  selector:
+    matchLabels:
+      app: longhorn-manager
+  podMetricsEndpoints:
+    - port: manager
+---
+# Authentik server and worker, and the LDAP outposts. The server is allowed
+# in by authentik-metrics in clusters/cobbler/authentik/.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: authentik
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [authentik]
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: authentik-authentik
+  podMetricsEndpoints:
+    - port: metrics
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: authentik-outposts
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [authentik]
+  selector:
+    matchLabels:
+      app.kubernetes.io/managed-by: goauthentik.io
+  podMetricsEndpoints:
+    - port: http-metrics
+---
+# OpenBao: per-node telemetry at /v1/sys/metrics, unauthenticated
+# (unauthenticated_metrics_access in openbao.yml). The certificate only names
+# vault.cobbler.gordns.net, so verify against that name.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: openbao
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [openbao]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: openbao
+      component: server
+  podMetricsEndpoints:
+    - port: https
+      scheme: https
+      path: /v1/sys/metrics
+      params:
+        format: [prometheus]
+      tlsConfig:
+        serverName: vault.cobbler.gordns.net

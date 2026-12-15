@@ -25,3 +25,28 @@ spec:
               protocol: TCP
             - port: "9443"
               protocol: TCP
+---
+# Metrics (:9300) on the server, for vmagent
+# (clusters/cobbler/monitoring/scrapes.yml). The server is otherwise
+# default-deny under the cluster-wide gateway-backends policy.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: authentik-metrics
+  namespace: authentik
+spec:
+  # Server only: selecting the worker would make it default-deny too.
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: authentik
+      app.kubernetes.io/component: server
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+            app.kubernetes.io/name: vmagent
+            app.kubernetes.io/instance: vm
+      toPorts:
+        - ports:
+            - port: "9300"
+              protocol: TCP

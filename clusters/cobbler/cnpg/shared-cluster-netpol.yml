@@ -60,3 +60,14 @@ spec:
         - ports:
             - port: "5432"
               protocol: TCP
+
+    # vmagent: Postgres metrics exporter (clusters/cobbler/monitoring/scrapes.yml).
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+            app.kubernetes.io/name: vmagent
+            app.kubernetes.io/instance: vm
+      toPorts:
+        - ports:
+            - port: "9187"
+              protocol: TCP

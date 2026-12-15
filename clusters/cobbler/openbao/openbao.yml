@@ -168,6 +168,18 @@ spec:
               tls_key_file = "/openbao/tls/tls.key"
               tls_disable = "false"
 
+              # /v1/sys/metrics without a token, for vmagent
+              # (clusters/cobbler/monitoring/scrapes.yml).
+              telemetry {
+                unauthenticated_metrics_access = true
+              }
+            }
+
+            # Prometheus-format metrics need a retention time to be served.
+            # disable_hostname keeps pod names out of metric names.
+            telemetry {
+              prometheus_retention_time = "24h"
+              disable_hostname = true
             }
 
             storage "raft" {
