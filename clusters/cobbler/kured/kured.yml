@@ -123,3 +123,15 @@ spec:
             # replicas can catch up and Longhorn can rebuild replicas before the
             # next node drains. Without this the lock is released ~40s after boot.
             - --lock-release-delay=15m
+            # Don't reboot anything while a node is already down (e.g. its
+            # hypervisor hung): losing a second node could cost etcd quorum
+            # or the last replica of something. kured checks the firing ALERTS
+            # in VictoriaMetrics before each reboot and waits while any listed
+            # alert fires. Both fire only after 15m, so kured's own reboots
+            # (well under that) don't block the next one. If VictoriaMetrics
+            # can't be queried, kured blocks too. Add more alerts here (CNPG,
+            # Longhorn degraded, ...) to gate on them as well.
+            - --prometheus-url=http://vmsingle-vm.monitoring.svc.cluster.local:8428
+            - --alert-filter-regexp=^(KubeNodeNotReady|KubeNodeUnreachable)$
+            - --alert-filter-match-only
+            - --alert-firing-only
