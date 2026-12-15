@@ -62,6 +62,35 @@ spec:
         - /insert/opentelemetry/v1/logs
       target_path_suffix: "?extra_fields=host=homeassistant"
 ---
+# The R730xd hypervisor: its own host metrics and logs, plus IPMI and SMART.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMUser
+metadata:
+  name: santas-little-helper
+  namespace: monitoring
+  labels:
+    monitoring.joshgordon.net/ingest: "true"
+spec:
+  username: santas-little-helper
+  passwordRef:
+    name: ingest-tokens
+    key: santas-little-helper
+  targetRefs:
+    - crd:
+        kind: VMSingle
+        name: vm
+        namespace: monitoring
+      paths: ["/api/v1/write"]
+      target_path_suffix: "?extra_label=host=santas-little-helper"
+    - crd:
+        kind: VLSingle
+        name: vm
+        namespace: monitoring
+      paths:
+        - /insert/loki/api/v1/push
+        - /insert/opentelemetry/v1/logs
+      target_path_suffix: "?extra_fields=host=santas-little-helper"
+---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -120,6 +149,15 @@ spec:
             host: homeassistant
           annotations:
             summary: "No metrics pushed from homeassistant for 10 minutes."
+            description: "Check Alloy on the host and https://ingest.cobbler.gordns.net."
+        - alert: IngestHostSilent
+          expr: |
+            absent_over_time(up{host="santas-little-helper"}[10m])
+          labels:
+            severity: warning
+            host: santas-little-helper
+          annotations:
+            summary: "No metrics pushed from santas-little-helper for 10 minutes."
             description: "Check Alloy on the host and https://ingest.cobbler.gordns.net."
         - alert: IngestTargetDown
           expr: up{host!=""} == 0
