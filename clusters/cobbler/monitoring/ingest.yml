@@ -1,12 +1,14 @@
 ---
 # Push ingest for hosts outside the cluster: https://ingest.cobbler.gordns.net
 #
-# Each pushing host gets a VMUser with its own bearer token (OpenBao
-# secret/monitoring/ingest, synced to Secret ingest-tokens in secrets.yml).
-# vmauth only routes a token to the write endpoints, and stamps every metric
+# Each pushing host gets a VMUser with HTTP basic auth: username = host
+# name, password = its token (OpenBao secret/monitoring/ingest, synced to
+# Secret ingest-tokens in secrets.yml). Basic auth rather than bearer tokens
+# because Alloy add-ons and most agents only offer username/password fields.
+# vmauth only routes a user to the write endpoints, and stamps every metric
 # and log line with host=<name>, so a host can't write under another's name.
 #
-# Client endpoints (Bearer <token>):
+# Client endpoints (basic auth):
 #   metrics: /api/v1/write                     (Prometheus remote_write)
 #   logs:    /insert/loki/api/v1/push          (Loki push, e.g. Alloy loki.write)
 #            /insert/opentelemetry/v1/logs     (OTLP)
@@ -40,7 +42,8 @@ metadata:
   labels:
     monitoring.joshgordon.net/ingest: "true"
 spec:
-  tokenRef:
+  username: homeassistant
+  passwordRef:
     name: ingest-tokens
     key: homeassistant
   targetRefs:
