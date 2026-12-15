@@ -1,0 +1,32 @@
+---
+# Syslog ingestion into VictoriaLogs for devices that can't run Alloy
+# (UniFi gear and the like). Point them at 10.3.14.53, port 514, UDP or TCP.
+#
+# No authentication: anything on the LAN that can reach this address can
+# write logs. Prefer TCP where a device supports it - UDP drops silently
+# while VLSingle is restarting or moving nodes.
+apiVersion: v1
+kind: Service
+metadata:
+  name: syslog
+  namespace: monitoring
+  labels:
+    # Picked up by the l2-k8s-prod CiliumLoadBalancerIPPool / L2 policy.
+    expose: "true"
+  annotations:
+    # Pinned so device configs can use a fixed address.
+    lbipam.cilium.io/ips: "10.3.14.53"
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/name: vlsingle
+    app.kubernetes.io/instance: vm
+  ports:
+    - name: syslog-udp
+      port: 514
+      targetPort: 5514
+      protocol: UDP
+    - name: syslog-tcp
+      port: 514
+      targetPort: 5514
+      protocol: TCP

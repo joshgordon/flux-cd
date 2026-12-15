@@ -60,6 +60,14 @@ spec:
           # Drop the oldest logs before the volume fills, whatever the
           # retention period says.
           retention.maxDiskSpaceUsageBytes: 25GiB
+          # Syslog from devices that can't run Alloy (UniFi gear etc.),
+          # exposed on 10.3.14.53:514 by syslog-service.yml.
+          syslog.listenAddr.udp: ":5514"
+          syslog.listenAddr.tcp: ":5514"
+          # UDP senders like UniFi use RFC 3164 timestamps with no timezone;
+          # stamp with receive time instead of guessing. TCP senders (rsyslog,
+          # syslog-ng) send proper RFC 5424 timestamps, so keep theirs.
+          syslog.useLocalTimestamp.udp: "true"
         storage:
           storageClassName: longhorn
           resources:
