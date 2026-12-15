@@ -19,9 +19,10 @@ spec:
         kind: HelmRepository
         name: crowdsec
   # The chart's agent init container runs `cscli lapi register` once, with no
-  # timeout. After a node reboot it can hang for good on a connection opened
-  # before the node's networking was back, leaving the agent stuck in Init
-  # (KubePodNotReady). It also re-registers under the pod name, which the
+  # timeout, under a 50Mi memory limit. After a node reboot cscli thrashed
+  # under that limit and never finished, leaving the agent stuck in Init
+  # (KubePodNotReady): raise the limit (last op below), and retry with a
+  # timeout in case it hangs for any other reason. It also re-registers under the pod name, which the
   # LAPI rejects if a stale machine of that name is left over from an
   # unclean shutdown. Replace it: retry with a timeout, and register under a
   # name unique to this start. Old names are cleaned up by unregister_on_exit
@@ -51,6 +52,35 @@ spec:
                       machine="$USERNAME-$(date +%s)"
                     done
                     cp /etc/crowdsec/local_api_credentials.yaml /tmp_config/local_api_credentials.yaml
+              # The chart limits this container to 50Mi, but cscli is a 117MB
+              # binary. On a freshly booted node its pages aren't cached yet,
+              # so they're charged here and the kernel evicts and re-reads
+              # them forever (thrashing): cscli never gets as far as the
+              # network. This was the real cause of the post-reboot hangs.
+              - op: replace
+                path: /spec/template/spec/initContainers/0/resources
+                value:
+                  requests:
+                    cpu: 10m
+                    memory: 64Mi
+                  limits:
+                    memory: 256Mi
+          # AppSec has the same register init container and 50Mi limit.
+          - target:
+              kind: Deployment
+              name: crowdsec-appsec
+            patch: |
+              - op: test
+                path: /spec/template/spec/initContainers/0/name
+                value: wait-for-lapi-and-register
+              - op: replace
+                path: /spec/template/spec/initContainers/0/resources
+                value:
+                  requests:
+                    cpu: 10m
+                    memory: 64Mi
+                  limits:
+                    memory: 256Mi
   values:
     # How container log lines are framed on disk. Set to "docker" if your
     # nodes don't run containerd.
