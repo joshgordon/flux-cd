@@ -71,6 +71,14 @@ spec:
       spec:
         externalLabels:
           cluster: cobbler
+        # The operator's default CPU limit (200m) throttled scrape bursts
+        # (CPUThrottlingHigh) though average use is ~65m. No CPU limit.
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            memory: 512Mi
 
     # Pod logs from every node -> VLSingle.
     vlagent:
@@ -109,6 +117,11 @@ spec:
             # Always-firing / meta alerts: don't page.
             - matchers:
                 - alertname=~"Watchdog|InfoInhibitor"
+              receiver: blackhole
+            # Info-level alerts (e.g. CPUThrottlingHigh) are for dashboards,
+            # not notifications. They still show in Grafana's Alerting view.
+            - matchers:
+                - severity="info"
               receiver: blackhole
         inhibit_rules:
           - source_matchers:
