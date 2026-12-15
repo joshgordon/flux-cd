@@ -39,6 +39,23 @@ module "grafana_vault_role" {
   ]
 }
 
+# Backs the OpenBao agent injector on the UnPoller pod (see
+# clusters/cobbler/monitoring/unpoller.yml), which renders its whole up.conf -
+# UniFi console API keys included - from this path.
+module "unpoller_vault_role" {
+  source = "../../modules/vault-k8s-app-role"
+
+  app_name  = "unpoller"
+  namespace = "monitoring"
+
+  policy_rules = [
+    {
+      path         = "secret/data/monitoring/unpoller"
+      capabilities = ["read"]
+    },
+  ]
+}
+
 # The monitoring namespace's own External Secrets SecretStore (see
 # clusters/cobbler/monitoring/secrets.yml). Scoped to just the secrets the
 # stack needs as Kubernetes Secrets, so they survive OpenBao being sealed:

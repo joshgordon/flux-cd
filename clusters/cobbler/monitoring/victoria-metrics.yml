@@ -235,6 +235,51 @@ spec:
           watchMethod: LIST
         dashboards:
           skipReload: true
+          # The stack sets /var/lib/grafana/dashboards, which its provider
+          # scans recursively - the downloaded dashboards below live under
+          # there and would be loaded twice. Back to the Grafana chart default.
+          folder: /tmp/dashboards
+
+      # Community dashboards fetched from grafana.com at pod start, pinned to
+      # a revision. DS_PROMETHEUS is their data source placeholder.
+      dashboardProviders:
+        dashboardproviders.yaml:
+          apiVersion: 1
+          providers:
+            - name: unifi
+              orgId: 1
+              folder: UniFi
+              type: file
+              disableDeletion: true
+              editable: false
+              options:
+                path: /var/lib/grafana/dashboards/unifi
+      dashboards:
+        unifi:
+          unifi-client-insights:
+            gnetId: 11315
+            revision: 9
+            datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
+          unifi-client-dpi:
+            gnetId: 11310
+            revision: 5
+            datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
+          unifi-network-sites:
+            gnetId: 11311
+            revision: 5
+            datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
+          unifi-usw-insights:
+            gnetId: 11312
+            revision: 9
+            datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
+          unifi-usg-insights:
+            gnetId: 11313
+            revision: 9
+            datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
+          unifi-uap-insights:
+            gnetId: 11314
+            revision: 10
+            datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
 
       grafana.ini:
         server:

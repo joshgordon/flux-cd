@@ -1,0 +1,141 @@
+---
+# UnPoller: polls the UniFi Network API on each UniFi OS console and serves
+# Prometheus metrics on :9130, scraped by vmagent (VMPodScrape below).
+#
+# Plain manifests rather than the unpoller Helm chart: the chart only reads
+# up.conf from a Secret it renders itself. Here the OpenBao agent injector
+# renders the whole up.conf - API keys included - into /vault/secrets, so no
+# credential lives in git or in a Kubernetes Secret
+# (module.unpoller_vault_role in terraform/environments/cobbler).
+#
+# OpenBao: secret/monitoring/unpoller
+#   main_api_key   - UniFi Network API key, main site UDM Pro (10.3.14.1)
+#   remote_api_key - UniFi Network API key, remote site console (10.3.64.1);
+#                    its controller block is only rendered when present
+#
+# One UnPoller polls several consoles: to add another, add a
+# [[unifi.controller]] block to the template and its key to the secret path.
+# The agent only renders at pod start, so restart the pod after changing keys.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: unpoller
+  namespace: monitoring
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: unpoller
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: unpoller
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: unpoller
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: unpoller
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "unpoller-role"
+        # The injector's default address is the in-cluster service, but
+        # OpenBao's certificate only names vault.cobbler.gordns.net.
+        vault.hashicorp.com/tls-server-name: "vault.cobbler.gordns.net"
+        vault.hashicorp.com/agent-pre-populate-only: "true"
+        vault.hashicorp.com/agent-inject-secret-up.conf: "secret/data/monitoring/unpoller"
+        vault.hashicorp.com/agent-inject-template-up.conf: |
+          {{- with secret "secret/data/monitoring/unpoller" -}}
+          [poller]
+            debug = false
+            quiet = true
+            plugins = []
+
+          [prometheus]
+            disable = false
+            http_listen = "0.0.0.0:9130"
+            report_errors = false
+
+          [influxdb]
+            disable = true
+
+          [loki]
+            disable = true
+
+          [unifi]
+            dynamic = false
+
+          # Main site - UDM Pro. UniFi OS consoles: plain https://ip, no :8443.
+          [[unifi.controller]]
+            url = "https://10.3.14.1"
+            api_key = "{{ .Data.data.main_api_key }}"
+            sites = ["all"]
+            save_sites = true
+            save_dpi = true
+            hash_pii = false
+            # Self-signed console certificate.
+            verify_ssl = false
+          {{- if .Data.data.remote_api_key }}
+
+          # Remote site - UniFi OS console, reached over the site-to-site VPN.
+          [[unifi.controller]]
+            url = "https://10.3.64.1"
+            api_key = "{{ .Data.data.remote_api_key }}"
+            sites = ["all"]
+            save_sites = true
+            save_dpi = true
+            hash_pii = false
+            verify_ssl = false
+          {{- end }}
+          {{- end -}}
+    spec:
+      serviceAccountName: unpoller
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+      containers:
+        - name: unpoller
+          image: ghcr.io/unpoller/unpoller:v3.5.0
+          args:
+            - --config
+            - /vault/secrets/up.conf
+          ports:
+            - name: metrics
+              containerPort: 9130
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /
+              port: metrics
+          livenessProbe:
+            httpGet:
+              path: /
+              port: metrics
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: unpoller
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: unpoller
+  podMetricsEndpoints:
+    # UnPoller queries the consoles on every scrape; 30s is plenty.
+    - port: metrics
+      interval: 30s
