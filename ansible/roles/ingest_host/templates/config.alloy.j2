@@ -26,7 +26,17 @@ loki.write "default" {
 }
 
 // ---- The host itself (job integrations/unix) ----
+{% if ingest_smartmon | bool %}
+prometheus.exporter.unix "host" {
+  // SMART, NVMe and apt metrics from prometheus-node-exporter-collectors.
+  enable_collectors = ["textfile"]
+  textfile {
+    directory = "{{ ingest_textfile_dir }}"
+  }
+}
+{% else %}
 prometheus.exporter.unix "host" { }
+{% endif %}
 
 discovery.relabel "host" {
   targets = prometheus.exporter.unix.host.targets
@@ -56,11 +66,7 @@ prometheus.scrape "alloy" {
   targets    = discovery.relabel.alloy.output
   forward_to = [prometheus.remote_write.default.receiver]
 }
-{% set scrapes = ingest_scrapes | list %}
-{% if ingest_smartctl | bool %}
-{%   set scrapes = scrapes + [{'job': 'smartctl', 'address': ingest_smartctl_address}] %}
-{% endif %}
-{% for s in scrapes %}
+{% for s in ingest_scrapes %}
 
 // ---- {{ s.job }} ----
 prometheus.scrape "{{ s.job | regex_replace('[^A-Za-z0-9_]', '_') }}" {

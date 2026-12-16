@@ -49,7 +49,7 @@ ingest_scrapes:            # local Prometheus endpoints to push
     address: localhost:9290
     metrics_path: /metrics # optional
     interval: 60s          # optional
-ingest_smartctl: true      # install prometheus-smartctl-exporter (Debian) and scrape it
+ingest_smartmon: true      # Debian: SMART, NVMe and apt metrics via textfile collectors
 ingest_journal: true       # default
 ingest_extra_config: |     # raw Alloy config, appended
   ...

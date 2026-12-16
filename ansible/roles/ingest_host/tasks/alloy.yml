@@ -39,24 +39,46 @@
     msg: "Only Debian- and RedHat-family hosts are supported (this is {{ ansible_facts.os_family }})."
   when: ansible_facts.os_family not in ["Debian", "RedHat"]
 
+# In --check nothing is really installed, so tasks that depend on an
+# earlier install (packages, the alloy user, units) are allowed to fail
+# there and the rest of the preview still runs. Real runs fail normally.
 - name: Install Alloy
   ansible.builtin.package:
     name: alloy
     state: present
+  ignore_errors: "{{ ansible_check_mode }}"
 
-- name: Install smartctl_exporter
-  ansible.builtin.package:
-    name: prometheus-smartctl-exporter
-    state: present
-  when: ingest_smartctl | bool
-  notify: Restart smartctl exporter
+- name: SMART, NVMe and apt metrics via textfile collectors (Debian)
+  when: ingest_smartmon | bool
+  block:
+    - name: Stop on a non-Debian host
+      ansible.builtin.fail:
+        msg: "ingest_smartmon needs Debian's prometheus-node-exporter-collectors; use ingest_scrapes elsewhere."
+      when: ansible_facts.os_family != "Debian"
 
-- name: Stop if smartctl_exporter was asked for on a non-Debian host
-  ansible.builtin.fail:
-    msg: "ingest_smartctl only installs the exporter on Debian-family hosts; install it yourself and use ingest_scrapes."
-  when:
-    - ingest_smartctl | bool
-    - ansible_facts.os_family != "Debian"
+    - name: Install the collectors
+      ansible.builtin.apt:
+        name: [prometheus-node-exporter-collectors, smartmontools, nvme-cli]
+        state: present
+        # Its recommends include ipmitool and jq; not needed here.
+        install_recommends: false
+
+    - name: Make sure the textfile directory exists
+      ansible.builtin.file:
+        path: "{{ ingest_textfile_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Enable the collector timers
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+      loop:
+        - prometheus-node-exporter-smartmon.timer
+        - prometheus-node-exporter-nvme.timer
+        - prometheus-node-exporter-apt.timer
+      ignore_errors: "{{ ansible_check_mode }}"
 
 - name: Let Alloy read the journal
   ansible.builtin.user:
@@ -64,6 +86,7 @@
     groups: [systemd-journal]
     append: true
   notify: Restart alloy
+  ignore_errors: "{{ ansible_check_mode }}"
 
 - name: Store the ingest password
   ansible.builtin.copy:
@@ -74,6 +97,7 @@
     mode: "0640"
   no_log: true
   notify: Restart alloy
+  ignore_errors: "{{ ansible_check_mode }}"
 
 - name: Write the Alloy config
   ansible.builtin.template:
@@ -84,9 +108,11 @@
     mode: "0640"
     validate: alloy fmt %s
   notify: Restart alloy
+  ignore_errors: "{{ ansible_check_mode }}"
 
 - name: Enable and start Alloy
   ansible.builtin.systemd_service:
     name: alloy
     enabled: true
     state: started
+  ignore_errors: "{{ ansible_check_mode }}"

@@ -6,6 +6,7 @@ all:
     ingest:
       hosts:
         willie:
+          ansible_host: willie.bluesmoke.network
           ansible_user: root
         santas-little-helper:
         frigate:

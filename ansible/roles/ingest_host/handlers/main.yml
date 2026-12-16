@@ -3,9 +3,5 @@
   ansible.builtin.systemd_service:
     name: alloy
     state: restarted
-
-- name: Restart smartctl exporter
-  ansible.builtin.systemd_service:
-    name: prometheus-smartctl-exporter
-    enabled: true
-    state: restarted
+  # In --check Alloy isn't really installed; see tasks/alloy.yml.
+  ignore_errors: "{{ ansible_check_mode }}"

@@ -30,10 +30,11 @@ ingest_config_file: /etc/alloy/config.alloy
 #     interval: 60s               # optional
 ingest_scrapes: []
 
-# Install the prometheus-smartctl-exporter package (Debian family only)
-# and scrape it, for SMART data from every drive.
-ingest_smartctl: false
-ingest_smartctl_address: localhost:9633
+# Debian family only: install prometheus-node-exporter-collectors, whose
+# systemd timers write SMART (smartmon_*), NVMe (nvme_*) and pending-update
+# (apt_*) metrics to text files that Alloy's host exporter reads.
+ingest_smartmon: false
+ingest_textfile_dir: /var/lib/prometheus/node-exporter
 
 # Ship the systemd journal to VictoriaLogs.
 ingest_journal: true
