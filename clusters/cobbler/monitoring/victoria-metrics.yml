@@ -79,6 +79,19 @@ spec:
       spec:
         externalLabels:
           cluster: cobbler
+        # CNPG labels its metrics cluster=<postgres cluster>, and the
+        # CloudNativePG dashboard depends on it. The external label above
+        # pushes that to exported_cluster (honorLabels doesn't stop it), so
+        # move it back on the way out. Only for the CNPG instance scrape.
+        inlineRelabelConfig:
+          - source_labels: [job, exported_cluster]
+            regex: "monitoring/cnpg-instances;(.+)"
+            target_label: cluster
+            replacement: "$1"
+          - source_labels: [job]
+            regex: monitoring/cnpg-instances
+            target_label: exported_cluster
+            replacement: ""
         # The operator's default CPU limit (200m) throttled scrape bursts
         # (CPUThrottlingHigh) though average use is ~65m. No CPU limit.
         resources:

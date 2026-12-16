@@ -29,8 +29,12 @@ spec:
             - port: "8000"
               protocol: TCP
     # API server pod proxy (kubectl cnpg status, kubectl get --raw .../proxy).
+    # The API server runs on the control-plane hosts, and its traffic arrives
+    # from their Cilium address, so Cilium sees it as remote-node, not
+    # kube-apiserver. (Same-node traffic is covered by the host rule.)
     - fromEntities:
         - kube-apiserver
+        - remote-node
       toPorts:
         - ports:
             - port: "8000"
