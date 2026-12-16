@@ -1,0 +1,92 @@
+---
+- name: Grafana apt repository (Debian, Ubuntu, Proxmox)
+  when: ansible_facts.os_family == "Debian"
+  block:
+    - name: Install apt prerequisites
+      ansible.builtin.apt:
+        name: [ca-certificates, gpg]
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Install the Grafana signing key
+      ansible.builtin.get_url:
+        url: https://apt.grafana.com/gpg.key
+        dest: /etc/apt/keyrings/grafana.asc
+        mode: "0644"
+
+    - name: Add the Grafana apt repository
+      ansible.builtin.apt_repository:
+        repo: "deb [signed-by=/etc/apt/keyrings/grafana.asc] https://apt.grafana.com stable main"
+        filename: grafana
+        state: present
+
+# Grafana's documented repo file sets sslcacert to a RHEL path that doesn't
+# exist on Fedora; leaving it out uses the system trust store everywhere.
+- name: Add the Grafana rpm repository (RHEL, Fedora)
+  ansible.builtin.yum_repository:
+    name: grafana
+    description: grafana
+    baseurl: https://rpm.grafana.com
+    gpgkey: https://rpm.grafana.com/gpg.key
+    gpgcheck: true
+    repo_gpgcheck: true
+    sslverify: true
+  when: ansible_facts.os_family == "RedHat"
+
+- name: Stop on an unsupported OS
+  ansible.builtin.fail:
+    msg: "Only Debian- and RedHat-family hosts are supported (this is {{ ansible_facts.os_family }})."
+  when: ansible_facts.os_family not in ["Debian", "RedHat"]
+
+- name: Install Alloy
+  ansible.builtin.package:
+    name: alloy
+    state: present
+
+- name: Install smartctl_exporter
+  ansible.builtin.package:
+    name: prometheus-smartctl-exporter
+    state: present
+  when: ingest_smartctl | bool
+  notify: Restart smartctl exporter
+
+- name: Stop if smartctl_exporter was asked for on a non-Debian host
+  ansible.builtin.fail:
+    msg: "ingest_smartctl only installs the exporter on Debian-family hosts; install it yourself and use ingest_scrapes."
+  when:
+    - ingest_smartctl | bool
+    - ansible_facts.os_family != "Debian"
+
+- name: Let Alloy read the journal
+  ansible.builtin.user:
+    name: alloy
+    groups: [systemd-journal]
+    append: true
+  notify: Restart alloy
+
+- name: Store the ingest password
+  ansible.builtin.copy:
+    dest: "{{ ingest_password_file }}"
+    content: "{{ _ingest_password }}"
+    owner: root
+    group: alloy
+    mode: "0640"
+  no_log: true
+  notify: Restart alloy
+
+- name: Write the Alloy config
+  ansible.builtin.template:
+    src: config.alloy.j2
+    dest: "{{ ingest_config_file }}"
+    owner: root
+    group: alloy
+    mode: "0640"
+    validate: alloy fmt %s
+  notify: Restart alloy
+
+- name: Enable and start Alloy
+  ansible.builtin.systemd_service:
+    name: alloy
+    enabled: true
+    state: started

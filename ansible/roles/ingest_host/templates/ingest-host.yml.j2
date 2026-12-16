@@ -1,0 +1,51 @@
+---
+# Push-ingest user for {{ ingest_user }}; see ../ingest.yml for how ingest works.
+# Its password is the "{{ ingest_user }}" key in OpenBao {{ ingest_bao_path }}.
+# Written by ansible/ingest.yml; edit the template there, not this file.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMUser
+metadata:
+  name: {{ ingest_user }}
+  namespace: monitoring
+  labels:
+    monitoring.joshgordon.net/ingest: "true"
+spec:
+  username: {{ ingest_user }}
+  passwordRef:
+    name: ingest-tokens
+    key: {{ ingest_user }}
+  targetRefs:
+    - crd:
+        kind: VMSingle
+        name: vm
+        namespace: monitoring
+      paths: ["/api/v1/write"]
+      target_path_suffix: "?extra_label=host={{ ingest_user }}"
+    - crd:
+        kind: VLSingle
+        name: vm
+        namespace: monitoring
+      paths:
+        - /insert/loki/api/v1/push
+        - /insert/opentelemetry/v1/logs
+      target_path_suffix: "?extra_fields=host={{ ingest_user }}"
+---
+# Push has no scrape of its own to go "down", so alert on silence instead.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: ingest-{{ ingest_user }}
+  namespace: monitoring
+spec:
+  groups:
+    - name: ingest-{{ ingest_user }}
+      rules:
+        - alert: IngestHostSilent
+          expr: |
+            absent_over_time(up{host="{{ ingest_user }}"}[10m])
+          labels:
+            severity: warning
+            host: {{ ingest_user }}
+          annotations:
+            summary: "No metrics pushed from {{ ingest_user }} for 10 minutes."
+            description: "Check Alloy on the host and {{ ingest_url }}."

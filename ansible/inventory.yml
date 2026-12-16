@@ -1,0 +1,11 @@
+---
+# Hosts that push metrics and logs through the ingest vmauth.
+# Home Assistant also pushes, but through its Alloy add-on, not Ansible.
+all:
+  children:
+    ingest:
+      hosts:
+        willie:
+          ansible_user: root
+        santas-little-helper:
+        frigate:

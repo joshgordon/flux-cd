@@ -1,0 +1,19 @@
+---
+# The VMUser and the "host went silent" alert, written into the repo for you
+# to commit. The password is already in OpenBao by now, so pushing this is
+# safe: the VMUser never exists without its secret key.
+- name: Write the host's ingest manifest
+  ansible.builtin.template:
+    src: ingest-host.yml.j2
+    dest: "{{ ingest_manifest_dir }}/{{ ingest_user }}.yml"
+    mode: "0644"
+  delegate_to: localhost
+  become: false
+  register: _ingest_manifest
+
+- name: Remind to commit the manifest
+  ansible.builtin.debug:
+    msg: >-
+      Wrote {{ _ingest_manifest.dest | default(ingest_user ~ '.yml') }}.
+      Commit and push it so vmauth accepts {{ ingest_user }}'s pushes.
+  when: _ingest_manifest is changed

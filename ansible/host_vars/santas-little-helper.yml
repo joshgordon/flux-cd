@@ -1,0 +1,7 @@
+---
+# The R730xd: its existing IPMI and SMART exporters.
+ingest_scrapes:
+  - job: ipmi
+    address: localhost:9290
+  - job: smartctl
+    address: localhost:9633

@@ -1,0 +1,44 @@
+---
+# Name the host pushes as: its basic-auth username, its key in OpenBao, and
+# the host=<name> label vmauth stamps on everything it sends.
+ingest_user: "{{ inventory_hostname }}"
+# The `instance` label for the host's own metrics and its scrapes.
+ingest_instance: "{{ ingest_user }}"
+
+ingest_url: https://ingest.cobbler.gordns.net
+
+# OpenBao KV v2 path holding one key per host. Synced into the cluster by
+# the ExternalSecret monitoring/ingest-tokens.
+ingest_bao_path: secret/monitoring/ingest
+
+# Where the host's VMUser and silence alert are written, relative to the
+# playbook. Commit and push it after the run.
+ingest_manifest_dir: "{{ playbook_dir }}/../clusters/cobbler/monitoring/ingest-hosts"
+
+# Ask External Secrets to re-sync right after a new password is stored,
+# instead of waiting up to 5 minutes. Needs kubectl pointed at the cluster.
+ingest_force_secret_sync: true
+
+ingest_password_file: /etc/alloy/ingest-password
+ingest_config_file: /etc/alloy/config.alloy
+
+# Extra local Prometheus endpoints to scrape and push, e.g.
+#   - job: ipmi
+#     address: localhost:9290
+#     metrics_path: /metrics      # optional
+#     scheme: http                # optional
+#     interval: 60s               # optional
+ingest_scrapes: []
+
+# Install the prometheus-smartctl-exporter package (Debian family only)
+# and scrape it, for SMART data from every drive.
+ingest_smartctl: false
+ingest_smartctl_address: localhost:9633
+
+# Ship the systemd journal to VictoriaLogs.
+ingest_journal: true
+
+# Raw Alloy config appended at the end, for anything the above doesn't cover.
+# It can forward to prometheus.remote_write.default.receiver and
+# loki.write.default.receiver.
+ingest_extra_config: ""

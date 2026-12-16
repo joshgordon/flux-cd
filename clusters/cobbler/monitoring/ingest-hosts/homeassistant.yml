@@ -1,0 +1,51 @@
+---
+# Push-ingest user for homeassistant; see ../ingest.yml for how ingest works.
+# Its password is the "homeassistant" key in OpenBao secret/monitoring/ingest.
+# Not Ansible-managed (HA OS Alloy add-on), but kept in the same format.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMUser
+metadata:
+  name: homeassistant
+  namespace: monitoring
+  labels:
+    monitoring.joshgordon.net/ingest: "true"
+spec:
+  username: homeassistant
+  passwordRef:
+    name: ingest-tokens
+    key: homeassistant
+  targetRefs:
+    - crd:
+        kind: VMSingle
+        name: vm
+        namespace: monitoring
+      paths: ["/api/v1/write"]
+      target_path_suffix: "?extra_label=host=homeassistant"
+    - crd:
+        kind: VLSingle
+        name: vm
+        namespace: monitoring
+      paths:
+        - /insert/loki/api/v1/push
+        - /insert/opentelemetry/v1/logs
+      target_path_suffix: "?extra_fields=host=homeassistant"
+---
+# Push has no scrape of its own to go "down", so alert on silence instead.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: ingest-homeassistant
+  namespace: monitoring
+spec:
+  groups:
+    - name: ingest-homeassistant
+      rules:
+        - alert: IngestHostSilent
+          expr: |
+            absent_over_time(up{host="homeassistant"}[10m])
+          labels:
+            severity: warning
+            host: homeassistant
+          annotations:
+            summary: "No metrics pushed from homeassistant for 10 minutes."
+            description: "Check Alloy on the host and https://ingest.cobbler.gordns.net."

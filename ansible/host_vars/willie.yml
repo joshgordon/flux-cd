@@ -1,0 +1,3 @@
+---
+# Proxmox NUC: SMART for its NVMe and SATA SSDs.
+ingest_smartctl: true

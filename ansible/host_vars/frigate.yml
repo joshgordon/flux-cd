@@ -1,0 +1,7 @@
+---
+# Frigate's unauthenticated internal API, reachable only on the box.
+ingest_scrapes:
+  - job: frigate
+    address: localhost:5000
+    metrics_path: /api/metrics
+    interval: 30s

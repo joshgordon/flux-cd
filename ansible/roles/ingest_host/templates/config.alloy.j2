@@ -1,0 +1,110 @@
+// Managed by Ansible (ansible/roles/ingest_host in the flux-cd repo).
+// Local edits are overwritten on the next run: change host_vars instead.
+//
+// Pushes to {{ ingest_url }} as "{{ ingest_user }}". vmauth stamps
+// host={{ ingest_user }} on every metric and log line.
+
+// ---- Where everything goes ----
+prometheus.remote_write "default" {
+  endpoint {
+    url = "{{ ingest_url }}/api/v1/write"
+    basic_auth {
+      username      = "{{ ingest_user }}"
+      password_file = "{{ ingest_password_file }}"
+    }
+  }
+}
+
+loki.write "default" {
+  endpoint {
+    url = "{{ ingest_url }}/insert/loki/api/v1/push"
+    basic_auth {
+      username      = "{{ ingest_user }}"
+      password_file = "{{ ingest_password_file }}"
+    }
+  }
+}
+
+// ---- The host itself (job integrations/unix) ----
+prometheus.exporter.unix "host" { }
+
+discovery.relabel "host" {
+  targets = prometheus.exporter.unix.host.targets
+  rule {
+    target_label = "instance"
+    replacement  = "{{ ingest_instance }}"
+  }
+}
+
+prometheus.scrape "host" {
+  targets    = discovery.relabel.host.output
+  forward_to = [prometheus.remote_write.default.receiver]
+}
+
+// ---- Alloy's own health (job integrations/self) ----
+prometheus.exporter.self "alloy" { }
+
+discovery.relabel "alloy" {
+  targets = prometheus.exporter.self.alloy.targets
+  rule {
+    target_label = "instance"
+    replacement  = "{{ ingest_instance }}"
+  }
+}
+
+prometheus.scrape "alloy" {
+  targets    = discovery.relabel.alloy.output
+  forward_to = [prometheus.remote_write.default.receiver]
+}
+{% set scrapes = ingest_scrapes | list %}
+{% if ingest_smartctl | bool %}
+{%   set scrapes = scrapes + [{'job': 'smartctl', 'address': ingest_smartctl_address}] %}
+{% endif %}
+{% for s in scrapes %}
+
+// ---- {{ s.job }} ----
+prometheus.scrape "{{ s.job | regex_replace('[^A-Za-z0-9_]', '_') }}" {
+  job_name   = "{{ s.job }}"
+  targets    = [{ __address__ = "{{ s.address }}", instance = "{{ ingest_instance }}" }]
+{% if s.metrics_path is defined %}
+  metrics_path = "{{ s.metrics_path }}"
+{% endif %}
+{% if s.scheme is defined %}
+  scheme = "{{ s.scheme }}"
+{% endif %}
+{% if s.interval is defined %}
+  scrape_interval = "{{ s.interval }}"
+{% endif %}
+  forward_to = [prometheus.remote_write.default.receiver]
+}
+{% endfor %}
+{% if ingest_journal | bool %}
+
+// ---- systemd journal ----
+loki.relabel "journal" {
+  forward_to = []
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+  rule {
+    source_labels = ["__journal_container_name"]
+    target_label  = "container"
+  }
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "level"
+  }
+}
+
+loki.source.journal "system" {
+  labels        = {job = "journal"}
+  relabel_rules = loki.relabel.journal.rules
+  forward_to    = [loki.write.default.receiver]
+}
+{% endif %}
+{% if ingest_extra_config | length > 0 %}
+
+// ---- Extra (ingest_extra_config) ----
+{{ ingest_extra_config }}
+{% endif %}

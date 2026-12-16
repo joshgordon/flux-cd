@@ -1,0 +1,14 @@
+---
+# Push a host's metrics and logs into VictoriaMetrics / VictoriaLogs.
+#
+#   cd ansible
+#   ansible-playbook ingest.yml --limit <host> --check --diff   # preview
+#   ansible-playbook ingest.yml --limit <host>
+#
+# Then commit and push clusters/cobbler/monitoring/ingest-hosts/<host>.yml.
+# See README.md.
+- name: Push ingest
+  hosts: ingest
+  become: true
+  roles:
+    - ingest_host

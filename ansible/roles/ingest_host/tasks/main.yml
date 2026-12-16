@@ -1,0 +1,9 @@
+---
+- name: Credentials in OpenBao
+  ansible.builtin.import_tasks: credentials.yml
+
+- name: Cluster manifest
+  ansible.builtin.import_tasks: manifest.yml
+
+- name: Alloy on the host
+  ansible.builtin.import_tasks: alloy.yml
