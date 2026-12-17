@@ -1,0 +1,54 @@
+---
+# Push-ingest user for hass-al; see ../ingest.yml for how ingest works.
+# Its password is the "hass-al" key in OpenBao secret/monitoring/ingest.
+# Not Ansible-managed (HA OS Alloy add-on), but kept in the same format.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMUser
+metadata:
+  name: hass-al
+  namespace: monitoring
+  labels:
+    monitoring.joshgordon.net/ingest: "true"
+spec:
+  username: hass-al
+  passwordRef:
+    name: ingest-tokens
+    key: hass-al
+  targetRefs:
+    - crd:
+        kind: VMSingle
+        name: vm
+        namespace: monitoring
+      paths: ["/api/v1/write"]
+      target_path_suffix: "?extra_label=host=hass-al"
+    - crd:
+        kind: VLSingle
+        name: vm
+        namespace: monitoring
+      paths:
+        - /insert/loki/api/v1/push
+        - /insert/opentelemetry/v1/logs
+      target_path_suffix: "?extra_fields=host=hass-al"
+---
+# Push has no scrape of its own to go "down", so alert on silence instead.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: ingest-hass-al
+  namespace: monitoring
+spec:
+  groups:
+    - name: ingest-hass-al
+      rules:
+        - alert: IngestHostSilent
+          expr: |
+            absent_over_time(up{host="hass-al"}[10m])
+          # Grace period, so a newly added host doesn't page before its
+          # first push lands.
+          for: 5m
+          labels:
+            severity: warning
+            host: hass-al
+          annotations:
+            summary: "No metrics pushed from hass-al for 10 minutes."
+            description: "hass-al has stopped pushing metrics. Check Alloy on hass-al and https://ingest.cobbler.gordns.net."
