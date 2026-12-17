@@ -48,8 +48,60 @@ discovery.relabel "host" {
 
 prometheus.scrape "host" {
   targets    = discovery.relabel.host.output
+{% if ingest_smartmon | bool %}
+  forward_to = [
+    prometheus.remote_write.default.receiver,
+    prometheus.relabel.nvme_as_smartmon.receiver,
+  ]
+{% else %}
   forward_to = [prometheus.remote_write.default.receiver]
+{% endif %}
 }
+{% if ingest_smartmon | bool %}
+
+// Debian's smartmon script only reports SATA-style attributes; an NVMe
+// drive's temperature, power-on hours and power cycles come from the
+// separate nvme collector as nvme_*. Send a copy of those three under the
+// names the SMART dashboard (grafana.com 10530) also accepts, labelled
+// disk="/dev/nvmeN" like smartmon's. The nvme_* originals still go out.
+prometheus.relabel "nvme_as_smartmon" {
+  forward_to = [prometheus.remote_write.default.receiver]
+
+  rule {
+    source_labels = ["__name__"]
+    regex         = "nvme_(temperature_celsius|power_on_hours_total|power_cycles_total)"
+    action        = "keep"
+  }
+  rule {
+    source_labels = ["__name__"]
+    regex         = "nvme_temperature_celsius"
+    target_label  = "__name__"
+    replacement   = "smartmon_temperature"
+  }
+  rule {
+    source_labels = ["__name__"]
+    regex         = "nvme_power_on_hours_total"
+    target_label  = "__name__"
+    replacement   = "smartmon_power_on_hours"
+  }
+  rule {
+    source_labels = ["__name__"]
+    regex         = "nvme_power_cycles_total"
+    target_label  = "__name__"
+    replacement   = "smartmon_power_cycles"
+  }
+  rule {
+    source_labels = ["device"]
+    regex         = "(nvme[0-9]+)n[0-9]+"
+    target_label  = "disk"
+    replacement   = "/dev/$1"
+  }
+  rule {
+    action = "labeldrop"
+    regex  = "device"
+  }
+}
+{% endif %}
 
 // ---- Alloy's own health (job integrations/self) ----
 prometheus.exporter.self "alloy" { }

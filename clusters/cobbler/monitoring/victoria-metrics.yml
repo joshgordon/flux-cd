@@ -374,6 +374,12 @@ spec:
             gnetId: 23725
             revision: 1
             datasource: [{name: DS_PROMXY, value: VictoriaMetrics}]
+          # SMART from Debian's prometheus-node-exporter-collectors
+          # (smartmon_*), as pushed by hosts with ingest_smartmon.
+          smartmon:
+            gnetId: 10530
+            revision: 7
+            datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
 
       grafana.ini:
         server:
