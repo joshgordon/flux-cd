@@ -1,0 +1,54 @@
+---
+# Push-ingest user for al-dns-2; see ../ingest.yml for how ingest works.
+# Its password is the "al-dns-2" key in OpenBao secret/monitoring/ingest.
+# Written by ansible/ingest.yml; edit the template there, not this file.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMUser
+metadata:
+  name: al-dns-2
+  namespace: monitoring
+  labels:
+    monitoring.joshgordon.net/ingest: "true"
+spec:
+  username: al-dns-2
+  passwordRef:
+    name: ingest-tokens
+    key: al-dns-2
+  targetRefs:
+    - crd:
+        kind: VMSingle
+        name: vm
+        namespace: monitoring
+      paths: ["/api/v1/write"]
+      target_path_suffix: "?extra_label=host=al-dns-2"
+    - crd:
+        kind: VLSingle
+        name: vm
+        namespace: monitoring
+      paths:
+        - /insert/loki/api/v1/push
+        - /insert/opentelemetry/v1/logs
+      target_path_suffix: "?extra_fields=host=al-dns-2"
+---
+# Push has no scrape of its own to go "down", so alert on silence instead.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: ingest-al-dns-2
+  namespace: monitoring
+spec:
+  groups:
+    - name: ingest-al-dns-2
+      rules:
+        - alert: IngestHostSilent
+          expr: |
+            absent_over_time(up{host="al-dns-2"}[10m])
+          # Grace period, so a newly added host doesn't page before its
+          # first push lands.
+          for: 5m
+          labels:
+            severity: warning
+            host: al-dns-2
+          annotations:
+            summary: "No metrics pushed from al-dns-2 for 10 minutes."
+            description: "al-dns-2 has stopped pushing metrics. Check Alloy on al-dns-2 and https://ingest.cobbler.gordns.net."

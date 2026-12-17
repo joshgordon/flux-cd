@@ -13,3 +13,5 @@ all:
         frigate:
         skinner:
           ansible_host: skinner.al.bluesmoke.network
+        al-dns-2:
+          ansible_host: al-dns-2.gordns.net
