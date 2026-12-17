@@ -71,6 +71,17 @@ spec:
                   unless on (namespace, pod)
                     (kube_pod_info * on (node) group_left () (max_over_time(kube_node_spec_unschedulable[10m]) == 1))
 
+    # Kubernetes / Views / Global's job picker lists every node_* job and
+    # defaults to the first, integrations/unix: the hosts pushing through
+    # ingest, not the cluster's nodes. Offer only the in-cluster exporter;
+    # pushed hosts belong on Node Exporter Full.
+    defaultDashboards:
+      dashboards:
+        kubernetes-views-global:
+          variables:
+            job:
+              query: label_values(node_cpu_seconds_total{cluster=~"$cluster", job="node-exporter"}, job)
+
     # --- Storage --------------------------------------------------------------
     vmsingle:
       spec:
