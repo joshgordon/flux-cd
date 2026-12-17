@@ -96,3 +96,15 @@ spec:
           annotations:
             summary: "{{ $labels.host }}: Alloy can't scrape {{ $labels.job }}."
             description: "Alloy on {{ $labels.host }} is pushing, but its scrape of {{ $labels.instance }} is failing."
+        # Any hardware sensor that reports its own critical limit (CPU
+        # package/cores, NVMe composite, ...) and sits within 5°C of it.
+        - alert: HostRunningHot
+          expr: |
+            node_hwmon_temp_celsius{host!=""}
+              > (node_hwmon_temp_crit_celsius{host!=""} - 5)
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.host }} is running hot."
+            description: "{{ $labels.host }} {{ $labels.chip }}/{{ $labels.sensor }} has been at {{ $value | printf \"%.0f\" }}°C for 15 minutes, within 5°C of its critical limit. Check its fan and airflow."

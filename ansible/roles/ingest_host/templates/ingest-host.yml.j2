@@ -43,9 +43,12 @@ spec:
         - alert: IngestHostSilent
           expr: |
             absent_over_time(up{host="{{ ingest_user }}"}[10m])
+          # Grace period, so a newly added host doesn't page before its
+          # first push lands.
+          for: 5m
           labels:
             severity: warning
             host: {{ ingest_user }}
           annotations:
             summary: "No metrics pushed from {{ ingest_user }} for 10 minutes."
-            description: "Check Alloy on the host and {{ ingest_url }}."
+            description: "{{ ingest_user }} has stopped pushing metrics. Check Alloy on {{ ingest_user }} and {{ ingest_url }}."

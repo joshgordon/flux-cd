@@ -43,9 +43,12 @@ spec:
         - alert: IngestHostSilent
           expr: |
             absent_over_time(up{host="frigate"}[10m])
+          # Grace period, so a newly added host doesn't page before its
+          # first push lands.
+          for: 5m
           labels:
             severity: warning
             host: frigate
           annotations:
             summary: "No metrics pushed from frigate for 10 minutes."
-            description: "Check Alloy on the host and https://ingest.cobbler.gordns.net."
+            description: "frigate has stopped pushing metrics. Check Alloy on frigate and https://ingest.cobbler.gordns.net."

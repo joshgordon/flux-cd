@@ -43,9 +43,12 @@ spec:
         - alert: IngestHostSilent
           expr: |
             absent_over_time(up{host="homeassistant"}[10m])
+          # Grace period, so a newly added host doesn't page before its
+          # first push lands.
+          for: 5m
           labels:
             severity: warning
             host: homeassistant
           annotations:
             summary: "No metrics pushed from homeassistant for 10 minutes."
-            description: "Check Alloy on the host and https://ingest.cobbler.gordns.net."
+            description: "homeassistant has stopped pushing metrics. Check Alloy on homeassistant and https://ingest.cobbler.gordns.net."

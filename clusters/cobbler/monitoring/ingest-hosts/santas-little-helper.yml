@@ -43,9 +43,12 @@ spec:
         - alert: IngestHostSilent
           expr: |
             absent_over_time(up{host="santas-little-helper"}[10m])
+          # Grace period, so a newly added host doesn't page before its
+          # first push lands.
+          for: 5m
           labels:
             severity: warning
             host: santas-little-helper
           annotations:
             summary: "No metrics pushed from santas-little-helper for 10 minutes."
-            description: "Check Alloy on the host and https://ingest.cobbler.gordns.net."
+            description: "santas-little-helper has stopped pushing metrics. Check Alloy on santas-little-helper and https://ingest.cobbler.gordns.net."
