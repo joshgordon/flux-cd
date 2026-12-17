@@ -1,7 +1,18 @@
 ---
-# The R730xd: its existing IPMI and SMART exporters.
+# The R730xd: its existing IPMI and smartctl exporters, plus Debian's
+# smartmon collectors for the smartmon SMART dashboard.
 ingest_scrapes:
   - job: ipmi
     address: localhost:9290
   - job: smartctl
     address: localhost:9633
+ingest_smartmon: true
+
+# The PERC presents every disk twice: as /dev/sdX (pass-through) and by its
+# controller slot (/dev/bus/0 megaraid,N). Keep the /dev/sdX copy from both
+# SMART sources.
+ingest_metric_drops:
+  - source_labels: [__name__, disk]
+    regex: "smartmon_.*;/dev/bus/.*"
+  - source_labels: [job, device]
+    regex: "smartctl;bus_.*"

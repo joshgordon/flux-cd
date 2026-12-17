@@ -4,6 +4,7 @@
 // Pushes to {{ ingest_url }} as "{{ ingest_user }}". vmauth stamps
 // host={{ ingest_user }} on every metric and log line.
 
+{% set out = 'prometheus.relabel.drops.receiver' if ingest_metric_drops | length > 0 else 'prometheus.remote_write.default.receiver' %}
 // ---- Where everything goes ----
 prometheus.remote_write "default" {
   endpoint {
@@ -15,6 +16,21 @@ prometheus.remote_write "default" {
   }
 }
 
+{% if ingest_metric_drops | length > 0 %}
+// Series dropped before sending (ingest_metric_drops in host_vars).
+prometheus.relabel "drops" {
+  forward_to = [prometheus.remote_write.default.receiver]
+{% for d in ingest_metric_drops %}
+
+  rule {
+    source_labels = {{ d.source_labels | to_json }}
+    regex         = {{ d.regex | to_json }}
+    action        = "drop"
+  }
+{% endfor %}
+}
+
+{% endif %}
 loki.write "default" {
   endpoint {
     url = "{{ ingest_url }}/insert/loki/api/v1/push"
@@ -50,11 +66,11 @@ prometheus.scrape "host" {
   targets    = discovery.relabel.host.output
 {% if ingest_smartmon | bool %}
   forward_to = [
-    prometheus.remote_write.default.receiver,
+    {{ out }},
     prometheus.relabel.nvme_as_smartmon.receiver,
   ]
 {% else %}
-  forward_to = [prometheus.remote_write.default.receiver]
+  forward_to = [{{ out }}]
 {% endif %}
 }
 {% if ingest_smartmon | bool %}
@@ -65,7 +81,7 @@ prometheus.scrape "host" {
 // names the SMART dashboard (grafana.com 10530) also accepts, labelled
 // disk="/dev/nvmeN" like smartmon's. The nvme_* originals still go out.
 prometheus.relabel "nvme_as_smartmon" {
-  forward_to = [prometheus.remote_write.default.receiver]
+  forward_to = [{{ out }}]
 
   rule {
     source_labels = ["__name__"]
@@ -116,7 +132,7 @@ discovery.relabel "alloy" {
 
 prometheus.scrape "alloy" {
   targets    = discovery.relabel.alloy.output
-  forward_to = [prometheus.remote_write.default.receiver]
+  forward_to = [{{ out }}]
 }
 {% for s in ingest_scrapes %}
 
@@ -133,7 +149,7 @@ prometheus.scrape "{{ s.job | regex_replace('[^A-Za-z0-9_]', '_') }}" {
 {% if s.interval is defined %}
   scrape_interval = "{{ s.interval }}"
 {% endif %}
-  forward_to = [prometheus.remote_write.default.receiver]
+  forward_to = [{{ out }}]
 }
 {% endfor %}
 {% if ingest_journal | bool %}

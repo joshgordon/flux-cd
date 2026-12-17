@@ -36,6 +36,14 @@ ingest_scrapes: []
 ingest_smartmon: false
 ingest_textfile_dir: /var/lib/prometheus/node-exporter
 
+# Series to drop before anything is sent, as Prometheus relabel rules
+# (action drop). Each entry: source_labels (list) and regex, matched against
+# the source label values joined with ";". E.g. a RAID controller that shows
+# every disk twice:
+#   - source_labels: [__name__, disk]
+#     regex: "smartmon_.*;/dev/bus/.*"
+ingest_metric_drops: []
+
 # Ship the systemd journal to VictoriaLogs.
 ingest_journal: true
 
