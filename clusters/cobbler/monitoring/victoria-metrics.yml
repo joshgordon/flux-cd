@@ -48,6 +48,29 @@ spec:
   values:
     fullnameOverride: vm
 
+    # --- Built-in rule overrides ----------------------------------------------
+    # ServiceDown: ignore targets on a node cordoned in the last 10 minutes.
+    # kured cordons before each reboot, and a reboot outlasts the 2m grace;
+    # the 10m window covers the gap until the old pod address drops out.
+    defaultRules:
+      groups:
+        vm-health:
+          rules:
+            ServiceDown:
+              spec:
+                expr: |
+                  up{job=~".*(victoriametrics|vmselect|vminsert|vmstorage|vmagent|vmalert|vmsingle|vmalertmanager|vmauth).*"} == 0
+                  unless on (namespace, pod)
+                    (kube_pod_info * on (node) group_left () (max_over_time(kube_node_spec_unschedulable[10m]) == 1))
+        vl-health:
+          rules:
+            ServiceDown:
+              spec:
+                expr: |
+                  up{job=~".*(victoria-?logs|vlstorage|vlselect|vlinsert|vlagent).*"} == 0
+                  unless on (namespace, pod)
+                    (kube_pod_info * on (node) group_left () (max_over_time(kube_node_spec_unschedulable[10m]) == 1))
+
     # --- Storage --------------------------------------------------------------
     vmsingle:
       spec:
