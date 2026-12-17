@@ -16,3 +16,6 @@ ingest_metric_drops:
     regex: "smartmon_.*;/dev/bus/.*"
   - source_labels: [job, device]
     regex: "smartctl;bus_.*"
+
+# Proxmox VE: guest, storage and backup-coverage metrics (job "pve").
+ingest_pve: true

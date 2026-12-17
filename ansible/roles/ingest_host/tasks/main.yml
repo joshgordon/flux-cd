@@ -5,5 +5,10 @@
 - name: Cluster manifest
   ansible.builtin.import_tasks: manifest.yml
 
+# Before Alloy: its config scrapes the exporter at the address found here.
+- name: Proxmox VE exporter
+  ansible.builtin.import_tasks: pve.yml
+  when: ingest_pve | bool
+
 - name: Alloy on the host
   ansible.builtin.import_tasks: alloy.yml

@@ -134,7 +134,16 @@ prometheus.scrape "alloy" {
   targets    = discovery.relabel.alloy.output
   forward_to = [{{ out }}]
 }
-{% for s in ingest_scrapes %}
+{% set scrapes = ingest_scrapes %}
+{% if ingest_pve | bool %}
+{%   set scrapes = scrapes + [{
+       'job': 'pve',
+       'address': ingest_pve_listen,
+       'metrics_path': '/pve',
+       'params': {'target': [_pve_target | default('localhost')], 'cluster': ['1'], 'node': ['1']},
+     }] %}
+{% endif %}
+{% for s in scrapes %}
 
 // ---- {{ s.job }} ----
 prometheus.scrape "{{ s.job | regex_replace('[^A-Za-z0-9_]', '_') }}" {
@@ -145,6 +154,13 @@ prometheus.scrape "{{ s.job | regex_replace('[^A-Za-z0-9_]', '_') }}" {
 {% endif %}
 {% if s.scheme is defined %}
   scheme = "{{ s.scheme }}"
+{% endif %}
+{% if s.params is defined %}
+  params = {
+{%   for k, v in s.params.items() %}
+    {{ k | to_json }} = {{ v | to_json }},
+{%   endfor %}
+  }
 {% endif %}
 {% if s.interval is defined %}
   scrape_interval = "{{ s.interval }}"

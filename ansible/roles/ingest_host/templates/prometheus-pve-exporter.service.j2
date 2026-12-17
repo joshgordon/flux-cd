@@ -1,0 +1,35 @@
+# Managed by Ansible (ansible/roles/ingest_host in the flux-cd repo).
+[Unit]
+Description=Prometheus exporter for Proxmox VE
+Documentation=https://github.com/prometheus-pve/prometheus-pve-exporter
+After=network-online.target pveproxy.service
+Wants=network-online.target
+
+[Service]
+# No root needed: it only talks HTTPS to the local API with a read-only token.
+DynamicUser=yes
+# The token file is root-only; systemd hands the service a private copy.
+LoadCredential=token:{{ ingest_pve_token_file }}
+Environment=PVE_USER={{ ingest_pve_user }}
+Environment=PVE_TOKEN_NAME={{ ingest_pve_token_name }}
+Environment=PVE_TOKEN_VALUE_FILE=%d/token
+# The API is this same machine (pveproxy's self-signed certificate); the
+# connection never leaves the box.
+Environment=PVE_VERIFY_SSL=false
+ExecStart={{ ingest_pve_exporter_dir }}/bin/pve_exporter --web.listen-address {{ ingest_pve_listen }}
+Restart=on-failure
+RestartSec=10
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

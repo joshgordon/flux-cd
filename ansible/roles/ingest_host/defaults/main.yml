@@ -28,6 +28,7 @@ ingest_config_file: /etc/alloy/config.alloy
 #     metrics_path: /metrics      # optional
 #     scheme: http                # optional
 #     interval: 60s               # optional
+#     params: {module: [default]} # optional URL parameters
 ingest_scrapes: []
 
 # Debian family only: install prometheus-node-exporter-collectors, whose
@@ -43,6 +44,17 @@ ingest_textfile_dir: /var/lib/prometheus/node-exporter
 #   - source_labels: [__name__, disk]
 #     regex: "smartmon_.*;/dev/bus/.*"
 ingest_metric_drops: []
+
+# Proxmox VE hosts: run prometheus-pve-exporter on the host (127.0.0.1
+# only) with a read-only API token created on the host, and push its
+# per-guest, storage and backup-coverage metrics as job "pve".
+ingest_pve: false
+ingest_pve_exporter_version: "3.12.0"
+ingest_pve_exporter_dir: /opt/prometheus-pve-exporter
+ingest_pve_listen: 127.0.0.1:9221
+ingest_pve_user: monitoring@pve
+ingest_pve_token_name: exporter
+ingest_pve_token_file: /etc/prometheus-pve-exporter/token
 
 # Ship the systemd journal to VictoriaLogs.
 ingest_journal: true

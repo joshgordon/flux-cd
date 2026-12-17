@@ -2,3 +2,6 @@
 # Proxmox NUC: SMART for its NVMe and SATA SSDs, plus CPU temperature from
 # the host exporter's hwmon collector.
 ingest_smartmon: true
+
+# Proxmox VE: guest, storage and backup-coverage metrics (job "pve").
+ingest_pve: true

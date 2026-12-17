@@ -50,10 +50,17 @@ ingest_scrapes:            # local Prometheus endpoints to push
     metrics_path: /metrics # optional
     interval: 60s          # optional
 ingest_smartmon: true      # Debian: SMART, NVMe and apt metrics via textfile collectors
+ingest_pve: true           # Proxmox VE: per-guest, storage and backup metrics (job pve)
 ingest_journal: true       # default
 ingest_extra_config: |     # raw Alloy config, appended
   ...
 ```
+
+`ingest_pve` installs prometheus-pve-exporter in a venv on the host, bound
+to 127.0.0.1, and creates a read-only `monitoring@pve` user (PVEAuditor) with
+an API token. The token is generated on the host and stored only there
+(`/etc/prometheus-pve-exporter/token`, root-only); to rotate it, delete that
+file and rerun.
 
 All the options and their defaults are in
 `roles/ingest_host/defaults/main.yml`.

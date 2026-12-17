@@ -1,0 +1,142 @@
+---
+# Proxmox VE: prometheus-pve-exporter on the host itself, listening on
+# 127.0.0.1 only. It reads the local API with a read-only (PVEAuditor) token
+# that is created here and never leaves the box: not in OpenBao, not in the
+# repo, not in Ansible's output. Alloy scrapes it as job "pve".
+
+- name: Check that this is a Proxmox VE host
+  ansible.builtin.command: pveversion
+  changed_when: false
+  check_mode: false
+
+# pveproxy listens on every address unless LISTEN_IP pins it to one (as on
+# the R730xd); the exporter has to call it where it actually listens.
+- name: Find the address pveproxy listens on
+  ansible.builtin.shell: |
+    set -o pipefail
+    sed -n 's/^LISTEN_IP=["'\'']\{0,1\}\([^"'\'' ]*\).*/\1/p' /etc/default/pveproxy 2>/dev/null | tail -1
+  args:
+    executable: /bin/bash
+  register: _pve_listen_ip
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Note the API address
+  ansible.builtin.set_fact:
+    _pve_target: "{{ _pve_listen_ip.stdout | default('', true) | trim or 'localhost' }}"
+
+# ---- The exporter ----
+
+- name: Install Python venv support
+  ansible.builtin.apt:
+    name: python3-venv
+    state: present
+
+- name: Install prometheus-pve-exporter
+  ansible.builtin.pip:
+    name: "prometheus-pve-exporter=={{ ingest_pve_exporter_version }}"
+    virtualenv: "{{ ingest_pve_exporter_dir }}"
+    virtualenv_command: python3 -m venv
+  notify: Restart prometheus-pve-exporter
+  ignore_errors: "{{ ansible_check_mode }}"
+
+# ---- Its read-only API token ----
+
+- name: Create the monitoring user in Proxmox
+  ansible.builtin.command: >-
+    pveum user add {{ ingest_pve_user }}
+    --comment "Read-only metrics (prometheus-pve-exporter); managed by Ansible"
+  register: _pve_user_add
+  changed_when: _pve_user_add.rc == 0
+  failed_when: _pve_user_add.rc != 0 and 'already exists' not in _pve_user_add.stderr
+
+- name: Read the ACL
+  ansible.builtin.command: pveum acl list --output-format json
+  register: _pve_acl
+  changed_when: false
+  check_mode: false
+
+- name: Give it PVEAuditor on /
+  ansible.builtin.command: pveum acl modify / --users {{ ingest_pve_user }} --roles PVEAuditor
+  when: >-
+    _pve_acl.stdout | from_json
+    | selectattr('path', 'equalto', '/')
+    | selectattr('ugid', 'equalto', ingest_pve_user)
+    | selectattr('roleid', 'equalto', 'PVEAuditor')
+    | list | length == 0
+
+- name: Check for the token file
+  ansible.builtin.stat:
+    path: "{{ ingest_pve_token_file }}"
+  register: _pve_token_file
+
+- name: List the user's tokens
+  ansible.builtin.command: pveum user token list {{ ingest_pve_user }} --output-format json
+  register: _pve_tokens
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# The secret is only shown once, at creation. If either half is missing
+# (no file here, or no token in Proxmox), replace the token outright.
+- name: Decide whether the token needs (re)creating
+  ansible.builtin.set_fact:
+    _pve_token_exists: >-
+      {{ _pve_tokens.rc == 0 and
+         (_pve_tokens.stdout | from_json | selectattr('tokenid', 'equalto', ingest_pve_token_name) | list | length > 0) }}
+
+- name: (Re)create the token
+  when: not _pve_token_file.stat.exists or not (_pve_token_exists | bool)
+  block:
+    - name: Remove the old token
+      ansible.builtin.command: pveum user token remove {{ ingest_pve_user }} {{ ingest_pve_token_name }}
+      when: _pve_token_exists | bool
+
+    # privsep 0: the token has exactly the user's (read-only) rights.
+    - name: Create the token
+      ansible.builtin.command: >-
+        pveum user token add {{ ingest_pve_user }} {{ ingest_pve_token_name }}
+        --privsep 0 --comment "prometheus-pve-exporter on this host"
+        --output-format json
+      register: _pve_token_new
+      no_log: true
+
+    - name: Make the token directory
+      ansible.builtin.file:
+        path: "{{ ingest_pve_token_file | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Store the token
+      ansible.builtin.copy:
+        dest: "{{ ingest_pve_token_file }}"
+        content: "{{ (_pve_token_new.stdout | from_json).value }}"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+      notify: Restart prometheus-pve-exporter
+      # In --check the token isn't really created.
+      when: _pve_token_new is not skipped
+
+# ---- The service ----
+
+- name: Write the exporter's systemd unit
+  ansible.builtin.template:
+    src: prometheus-pve-exporter.service.j2
+    dest: /etc/systemd/system/prometheus-pve-exporter.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart prometheus-pve-exporter
+
+- name: Enable and start the exporter
+  ansible.builtin.systemd_service:
+    name: prometheus-pve-exporter
+    enabled: true
+    state: started
+    daemon_reload: true
+  ignore_errors: "{{ ansible_check_mode }}"
