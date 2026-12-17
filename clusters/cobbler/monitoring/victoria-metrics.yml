@@ -44,6 +44,9 @@ spec:
     - kind: ConfigMap
       name: grafana-dashboard-unifi-events
       valuesKey: values.yaml
+    - kind: ConfigMap
+      name: grafana-dashboard-proxmox
+      valuesKey: values.yaml
   install:
     crds: Create
   upgrade:
