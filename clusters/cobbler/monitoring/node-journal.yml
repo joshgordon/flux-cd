@@ -1,0 +1,138 @@
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: grafana
+  namespace: flux-system
+spec:
+  interval: 10m
+  url: https://grafana.github.io/helm-charts
+---
+# The cluster nodes' own systemd journals (kubelet, containerd, kernel,
+# systemd, sshd, ...) into VictoriaLogs. vlagent only collects container
+# logs, and the nodes (AlmaLinux) have no rsyslog text files for it to tail,
+# so this runs Alloy on every node with the same journal pipeline as the
+# ingest hosts (ansible/roles/ingest_host): job="journal", plus host = the
+# Kubernetes node name.
+#
+# Runs as root (as vlagent does) so its read positions can live on the host:
+# with them, a restart neither re-sends logs nor skips what happened while it
+# was down. No capabilities, no privilege escalation. max_age 12h lets it
+# pick up a crashed node's last boot when the node comes back.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: node-journal
+  namespace: flux-system
+spec:
+  interval: 10m
+  releaseName: node-journal
+  targetNamespace: monitoring
+  storageNamespace: flux-system
+  chart:
+    spec:
+      chart: alloy
+      version: "1.17.0"
+      sourceRef:
+        kind: HelmRepository
+        name: grafana
+        namespace: flux-system
+      interval: 10m
+  values:
+    # Only journal reading: no Kubernetes discovery, no Prometheus CRDs.
+    crds:
+      create: false
+    rbac:
+      create: false
+
+    controller:
+      type: daemonset
+      # Every node, including the tainted control-plane nodes.
+      tolerations:
+        - operator: Exists
+      volumes:
+        extra:
+          - name: journal
+            hostPath:
+              path: /var/log/journal
+          - name: state
+            hostPath:
+              path: /var/lib/alloy-node-journal
+              type: DirectoryOrCreate
+
+    alloy:
+      storagePath: /var/lib/alloy
+      mounts:
+        extra:
+          - name: journal
+            mountPath: /var/log/journal
+            readOnly: true
+          - name: state
+            mountPath: /var/lib/alloy
+      extraEnv:
+        - name: NODE_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+      securityContext:
+        runAsUser: 0
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+      resources:
+        requests:
+          cpu: 10m
+          memory: 64Mi
+        limits:
+          memory: 256Mi
+      configMap:
+        content: |
+          loki.relabel "journal" {
+            forward_to = []
+            rule {
+              source_labels = ["__journal__systemd_unit"]
+              target_label  = "unit"
+            }
+            rule {
+              source_labels = ["__journal_priority_keyword"]
+              target_label  = "level"
+            }
+          }
+
+          loki.source.journal "system" {
+            path          = "/var/log/journal"
+            max_age       = "12h"
+            labels        = {job = "journal", host = sys.env("NODE_NAME")}
+            relabel_rules = loki.relabel.journal.rules
+            forward_to    = [loki.write.victorialogs.receiver]
+          }
+
+          loki.write "victorialogs" {
+            endpoint {
+              url = "http://vlsingle-vm.monitoring.svc.cluster.local.:9428/insert/loki/api/v1/push"
+            }
+          }
+
+    configReloader:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+---
+# Alloy's own metrics, so a node whose journal shipping stops shows as down.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: node-journal
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alloy
+      app.kubernetes.io/instance: node-journal
+  podMetricsEndpoints:
+    - port: http-metrics
