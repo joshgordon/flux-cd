@@ -10,7 +10,8 @@ spec:
   groups:
     - name: smart
       rules:
-        # Estimated remaining life, 100 = new, one series per SSD.
+        # Estimated remaining life against rated endurance, 100 = new, one
+        # series per SSD. For the SMART dashboard; deliberately not alerted on.
         # SATA: the wear attribute's normalized value. On a Crucial MX500 it
         # counts 100 -> 0 and then wraps (past 100% used, 100 - 132 shows as
         # 224), so values over 100 are unwrapped back below zero.
@@ -52,14 +53,14 @@ spec:
         - alert: SmartErrorsIncreasing
           expr: |
             (
-              {__name__=~"smartmon_(reallocated_sector_ct|current_pending_sector|offline_uncorrectable|reported_uncorrect|grown_defects_count|udma_crc_error_count)_raw_value"}
-                - {__name__=~"smartmon_(reallocated_sector_ct|current_pending_sector|offline_uncorrectable|reported_uncorrect|grown_defects_count|udma_crc_error_count)_raw_value"} offset 1d
+              {__name__=~"smartmon_(reallocated_sector_ct|reallocated_event_count|current_pending_sector|offline_uncorrectable|reported_uncorrect|grown_defects_count|udma_crc_error_count)_raw_value"}
+                - {__name__=~"smartmon_(reallocated_sector_ct|reallocated_event_count|current_pending_sector|offline_uncorrectable|reported_uncorrect|grown_defects_count|udma_crc_error_count)_raw_value"} offset 1d
             ) keep_metric_names > 0
           labels:
             severity: warning
           annotations:
             summary: "{{ $labels.host }} {{ $labels.disk }}: {{ $labels.__name__ }} went up by {{ $value }} in 24h."
-            description: "Growing reallocated/pending/uncorrectable sectors or SAS grown defects mean the drive is deteriorating. udma_crc_error_count is usually the cable or backplane, not the drive."
+            description: "Growing reallocated/pending/uncorrectable sectors or SAS grown defects mean the drive is deteriorating; on an SSD, reallocated_event_count is worn flash blocks being retired (its wear-out signal). udma_crc_error_count is usually the cable or backplane, not the drive."
 
         - alert: SmartErrorsIncreasing
           expr: (nvme_media_errors_total - nvme_media_errors_total offset 1d) > 0
@@ -69,23 +70,17 @@ spec:
             summary: "{{ $labels.host }} {{ $labels.device }}: {{ $value }} new NVMe media errors in 24h."
             description: "The drive is failing to read or write data correctly."
 
-        - alert: SmartDriveWorn
-          expr: smart:drive_life_remaining:percent < 20 >= 5
+        # Wear itself: act when flash is actually wearing out, not on the
+        # rated-endurance percentage (smart:drive_life_remaining:percent above,
+        # dashboard only). NVMe spare only drops as worn blocks are retired; the
+        # drive's own critical warning (SmartDriveFailing) comes at ~5%.
+        - alert: NvmeSpareDropping
+          expr: nvme_available_spare_ratio < 0.5
           labels:
             severity: warning
           annotations:
-            summary: "{{ $labels.host }} {{ $labels.disk }} has {{ $value }}% of its rated life left."
-            description: "Plan a replacement. Rated life isn't a failure date, but wear-out failures get likelier past it."
-
-        # Its own name: Alertmanager suppresses a warning while a critical alert
-        # of the same name fires, which would hide other drives' warnings.
-        - alert: SmartDriveWornOut
-          expr: smart:drive_life_remaining:percent < 5
-          labels:
-            severity: critical
-          annotations:
-            summary: "{{ $labels.host }} {{ $labels.disk }} is at or past its rated life ({{ $value }}% left)."
-            description: "Replace it. If it's half of a mirror, check the other half too: drives bought together wear out together."
+            summary: "{{ $labels.host }} {{ $labels.device }} has {{ $value | humanizePercentage }} of its spare flash left."
+            description: "Spare blocks only get used as flash wears out. Plan a replacement; if it's in a mirror, check its partner too."
 
         - alert: SmartDriveHot
           expr: smartmon_temperature_celsius_raw_value > 60
