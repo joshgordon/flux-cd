@@ -5,9 +5,9 @@
 # in the Platform folder like the downloaded dashboards.
 #
 # Changed from upstream:
-#  - Remaining_Lifetime: the wear attribute's normalized value (upstream read
-#    the raw value, which a Crucial MX500 reports as percent *used*), plus
-#    100 - percentage used for NVMe drives.
+#  - Remaining_Lifetime: the smart:drive_life_remaining:percent recording rule
+#    (smart-alerts.yml), shared with the wear alerts. Upstream read the raw
+#    value, which a Crucial MX500 reports as percent *used*.
 #  - Written Data: Total_LBAs_Written x 512 for SATA and data units x 512,000
 #    for NVMe, in bytes (upstream read smartmon_written_bytes, which current
 #    smartmon doesn't produce).
@@ -747,7 +747,7 @@ data:
                       "type": "prometheus",
                       "uid": "VictoriaMetrics"
                     },
-                    "description": "Estimated remaining life, 100% = new.\nSATA: the normalized value of the wear attribute (vendors report its raw value differently; on a Crucial MX500 raw is percent used).\nNVMe: 100 - percentage used.\n(Patched in flux-cd; upstream read the raw value.)",
+                    "description": "Estimated remaining life, 100% = new; below 0 = past rated endurance.\nFrom the smart:drive_life_remaining:percent recording rule (smart-alerts.yml), which the SmartDriveWorn alerts use too.\n(Patched in flux-cd; upstream read the raw value.)",
                     "fieldConfig": {
                       "defaults": {
                         "color": {
@@ -809,7 +809,7 @@ data:
                           "uid": "VictoriaMetrics"
                         },
                         "editorMode": "code",
-                        "expr": "smartmon_percent_lifetime_remain_value{instance=~\"$instance\", disk=~\"$disk\"} or smartmon_ssd_life_left_value{instance=~\"$instance\", disk=~\"$disk\"} or smartmon_media_wearout_indicator_value{instance=~\"$instance\", disk=~\"$disk\"} or smartmon_wear_leveling_count_value{instance=~\"$instance\", disk=~\"$disk\"} or (label_replace(100 - 100 * nvme_percentage_used_ratio{instance=~\"$instance\"}, \"disk\", \"/dev/$1\", \"device\", \"(nvme[0-9]+)n[0-9]+\") * on(instance, disk) group_left() smartmon_device_info{instance=~\"$instance\", disk=~\"$disk\"})",
+                        "expr": "smart:drive_life_remaining:percent{instance=~\"$instance\", disk=~\"$disk\"}",
                         "format": "time_series",
                         "intervalFactor": 1,
                         "legendFormat": "{{disk}}",

@@ -1,0 +1,107 @@
+---
+# Drive health for hosts pushing SMART data through ingest (ingest_smartmon in
+# ansible/): Debian's smartmon collector for SATA/SAS, plus the nvme collector.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: smart
+  namespace: monitoring
+spec:
+  groups:
+    - name: smart
+      rules:
+        # Estimated remaining life, 100 = new, one series per SSD.
+        # SATA: the wear attribute's normalized value. On a Crucial MX500 it
+        # counts 100 -> 0 and then wraps (past 100% used, 100 - 132 shows as
+        # 224), so values over 100 are unwrapped back below zero.
+        # NVMe: 100 - percentage used, labelled disk="/dev/nvmeN" like smartmon.
+        - record: smart:drive_life_remaining:percent
+          expr: |
+            (
+              smartmon_percent_lifetime_remain_value
+                - 256 * (smartmon_percent_lifetime_remain_value > bool 100)
+            )
+            or smartmon_ssd_life_left_value
+            or smartmon_media_wearout_indicator_value
+            or smartmon_wear_leveling_count_value
+            or label_replace(
+              100 - 100 * nvme_percentage_used_ratio,
+              "disk", "/dev/$1", "device", "(nvme[0-9]+)n[0-9]+"
+            )
+
+        - alert: SmartDriveFailing
+          expr: smartmon_device_smart_healthy == 0
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.host }} {{ $labels.disk }} is failing its SMART health check."
+            description: "The drive itself reports SMART overall-health FAILED. Back up what's on it and replace it. Details: smartctl -a {{ $labels.disk }} on {{ $labels.host }}."
+
+        - alert: SmartDriveFailing
+          expr: nvme_critical_warning > 0
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.host }} {{ $labels.device }} raised an NVMe critical warning ({{ $value }})."
+            description: "Bits: 1 spare below threshold, 2 temperature, 4 reliability degraded, 8 read-only, 16 backup device failed. Details: nvme smart-log /dev/{{ $labels.device }} on {{ $labels.host }}."
+
+        # Change over a day, not totals: a drive with a few old remapped
+        # sectors is fine; one that keeps adding them is dying. Compared with
+        # the value a day ago, so a drive's first day of data (no earlier
+        # value) isn't read as a rise from zero.
+        - alert: SmartErrorsIncreasing
+          expr: |
+            (
+              {__name__=~"smartmon_(reallocated_sector_ct|current_pending_sector|offline_uncorrectable|reported_uncorrect|grown_defects_count|udma_crc_error_count)_raw_value"}
+                - {__name__=~"smartmon_(reallocated_sector_ct|current_pending_sector|offline_uncorrectable|reported_uncorrect|grown_defects_count|udma_crc_error_count)_raw_value"} offset 1d
+            ) keep_metric_names > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.host }} {{ $labels.disk }}: {{ $labels.__name__ }} went up by {{ $value }} in 24h."
+            description: "Growing reallocated/pending/uncorrectable sectors or SAS grown defects mean the drive is deteriorating. udma_crc_error_count is usually the cable or backplane, not the drive."
+
+        - alert: SmartErrorsIncreasing
+          expr: (nvme_media_errors_total - nvme_media_errors_total offset 1d) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.host }} {{ $labels.device }}: {{ $value }} new NVMe media errors in 24h."
+            description: "The drive is failing to read or write data correctly."
+
+        - alert: SmartDriveWorn
+          expr: smart:drive_life_remaining:percent < 20 >= 5
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.host }} {{ $labels.disk }} has {{ $value }}% of its rated life left."
+            description: "Plan a replacement. Rated life isn't a failure date, but wear-out failures get likelier past it."
+
+        # Its own name: Alertmanager suppresses a warning while a critical alert
+        # of the same name fires, which would hide other drives' warnings.
+        - alert: SmartDriveWornOut
+          expr: smart:drive_life_remaining:percent < 5
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.host }} {{ $labels.disk }} is at or past its rated life ({{ $value }}% left)."
+            description: "Replace it. If it's half of a mirror, check the other half too: drives bought together wear out together."
+
+        - alert: SmartDriveHot
+          expr: smartmon_temperature_celsius_raw_value > 60
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.host }} {{ $labels.disk }} has been at {{ $value }}°C for 30 minutes."
+            description: "Most SATA/SAS drives are rated to about 60°C. Check the chassis fans and airflow."
+
+        # The collector timer runs every 15 minutes and stamps each run.
+        - alert: SmartDataStale
+          expr: time() - max by (host) (smartmon_smartctl_run) > 3600
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.host }}'s SMART data hasn't refreshed in {{ $value | humanizeDuration }}."
+            description: "Check prometheus-node-exporter-smartmon.timer/.service on {{ $labels.host }}."
