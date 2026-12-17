@@ -1,26 +1,28 @@
 ---
-# Push-ingest user for homeassistant; see ../ingest.yml for how ingest works.
-# Its password is the "homeassistant" key in OpenBao secret/monitoring/ingest.
+# Push-ingest user for hass-md; see ../ingest.yml for how ingest works.
+# Its password is the "hass-md" key in OpenBao secret/monitoring/ingest.
 # Not Ansible-managed (HA OS Alloy add-on), but kept in the same format.
+# Was "homeassistant" until 2026-12-17 (same password); older data is under
+# host="homeassistant".
 apiVersion: operator.victoriametrics.com/v1beta1
 kind: VMUser
 metadata:
-  name: homeassistant
+  name: hass-md
   namespace: monitoring
   labels:
     monitoring.joshgordon.net/ingest: "true"
 spec:
-  username: homeassistant
+  username: hass-md
   passwordRef:
     name: ingest-tokens
-    key: homeassistant
+    key: hass-md
   targetRefs:
     - crd:
         kind: VMSingle
         name: vm
         namespace: monitoring
       paths: ["/api/v1/write"]
-      target_path_suffix: "?extra_label=host=homeassistant"
+      target_path_suffix: "?extra_label=host=hass-md"
     - crd:
         kind: VLSingle
         name: vm
@@ -28,27 +30,27 @@ spec:
       paths:
         - /insert/loki/api/v1/push
         - /insert/opentelemetry/v1/logs
-      target_path_suffix: "?extra_fields=host=homeassistant"
+      target_path_suffix: "?extra_fields=host=hass-md"
 ---
 # Push has no scrape of its own to go "down", so alert on silence instead.
 apiVersion: operator.victoriametrics.com/v1beta1
 kind: VMRule
 metadata:
-  name: ingest-homeassistant
+  name: ingest-hass-md
   namespace: monitoring
 spec:
   groups:
-    - name: ingest-homeassistant
+    - name: ingest-hass-md
       rules:
         - alert: IngestHostSilent
           expr: |
-            absent_over_time(up{host="homeassistant"}[10m])
+            absent_over_time(up{host="hass-md"}[10m])
           # Grace period, so a newly added host doesn't page before its
           # first push lands.
           for: 5m
           labels:
             severity: warning
-            host: homeassistant
+            host: hass-md
           annotations:
-            summary: "No metrics pushed from homeassistant for 10 minutes."
-            description: "homeassistant has stopped pushing metrics. Check Alloy on homeassistant and https://ingest.cobbler.gordns.net."
+            summary: "No metrics pushed from hass-md for 10 minutes."
+            description: "hass-md has stopped pushing metrics. Check Alloy on hass-md and https://ingest.cobbler.gordns.net."
