@@ -1,0 +1,1078 @@
+---
+# UniFi Events: UniFi Network's CEF syslog events (firewall blocks, IPS
+# threats, client connects/roams with signal, VPN, admin logins and config
+# changes) plus device syslog, queried from VictoriaLogs. Written for this
+# repo, not a grafana.com dashboard. The site picker reads UNIFIhost from
+# the logs at runtime.
+#
+# Fed into the victoria-metrics HelmRelease through valuesFrom, so it lands
+# in the UniFi folder with the UnPoller dashboards.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-unifi-events
+  namespace: flux-system
+data:
+  values.yaml: |
+    grafana:
+      dashboards:
+        unifi:
+          unifi-events:
+            json: |
+              {
+                "uid": "unifi-events",
+                "title": "UniFi Events",
+                "description": "UniFi Network events and device logs from syslog, in VictoriaLogs.",
+                "tags": [
+                  "unifi",
+                  "logs"
+                ],
+                "editable": true,
+                "schemaVersion": 39,
+                "time": {
+                  "from": "now-24h",
+                  "to": "now"
+                },
+                "refresh": "1m",
+                "timezone": "browser",
+                "templating": {
+                  "list": [
+                    {
+                      "name": "site",
+                      "label": "Site",
+                      "type": "query",
+                      "datasource": {
+                        "type": "victoriametrics-logs-datasource",
+                        "uid": "VictoriaLogs"
+                      },
+                      "query": {
+                        "refId": "site",
+                        "type": "fieldValue",
+                        "field": "cef.extension.UNIFIhost",
+                        "query": "app_name:CEF",
+                        "limit": 50
+                      },
+                      "definition": "cef.extension.UNIFIhost",
+                      "refresh": 2,
+                      "includeAll": true,
+                      "allValue": ".*",
+                      "multi": false,
+                      "current": {
+                        "selected": true,
+                        "text": "All",
+                        "value": "$__all"
+                      },
+                      "sort": 1
+                    }
+                  ]
+                },
+                "annotations": {
+                  "list": []
+                },
+                "panels": [
+                  {
+                    "type": "row",
+                    "id": 1,
+                    "title": "Overview",
+                    "collapsed": false,
+                    "gridPos": {
+                      "h": 1,
+                      "w": 24,
+                      "x": 0,
+                      "y": 0
+                    },
+                    "panels": []
+                  },
+                  {
+                    "type": "stat",
+                    "id": 2,
+                    "title": "Firewall blocks",
+                    "description": "Connections dropped by a firewall policy.",
+                    "datasource": {
+                      "type": "victoriametrics-logs-datasource",
+                      "uid": "VictoriaLogs"
+                    },
+                    "gridPos": {
+                      "h": 4,
+                      "w": 4,
+                      "x": 0,
+                      "y": 1
+                    },
+                    "targets": [
+                      {
+                        "refId": "A",
+                        "datasource": {
+                          "type": "victoriametrics-logs-datasource",
+                          "uid": "VictoriaLogs"
+                        },
+                        "editorMode": "code",
+                        "expr": "app_name:CEF cef.extension.UNIFIhost:~\"$site\" cef.device_event_class_id:203 | stats count() events",
+                        "queryType": "stats"
+                      }
+                    ],
+                    "options": {
+                      "reduceOptions": {
+                        "calcs": [
+                          "lastNotNull"
+                        ],
+                        "fields": "",
+                        "values": false
+                      },
+                      "colorMode": "value",
+                      "graphMode": "none",
+                      "textMode": "value",
+                      "justifyMode": "center"
+                    },
+                    "fieldConfig": {
+                      "defaults": {
+                        "unit": "short",
+                        "noValue": "0",
+                        "decimals": 0,
+                        "color": {
+                          "mode": "fixed",
+                          "fixedColor": "orange"
+                        }
+                      },
+                      "overrides": []
+                    }
+                  },
+                  {
+                    "type": "stat",
+                    "id": 3,
+                    "title": "Threats blocked",
+                    "description": "IDS/IPS detections that were blocked.",
+                    "datasource": {
+                      "type": "victoriametrics-logs-datasource",
+                      "uid": "VictoriaLogs"
+                    },
+                    "gridPos": {
+                      "h": 4,
+                      "w": 4,
+                      "x": 4,
+                      "y": 1
+                    },
+                    "targets": [
+                      {
+                        "refId": "A",
+                        "datasource": {
+                          "type": "victoriametrics-logs-datasource",
+                          "uid": "VictoriaLogs"
+                        },
+                        "editorMode": "code",
+                        "expr": "app_name:CEF cef.extension.UNIFIhost:~\"$site\" cef.device_event_class_id:201 | stats count() events",
+                        "queryType": "stats"
+                      }
+                    ],
+                    "options": {
+                      "reduceOptions": {
+                        "calcs": [
+                          "lastNotNull"
+                        ],
+                        "fields": "",
+                        "values": false
+                      },
+                      "colorMode": "value",
+                      "graphMode": "none",
+                      "textMode": "value",
+                      "justifyMode": "center"
+                    },
+                    "fieldConfig": {
+                      "defaults": {
+                        "unit": "short",
+                        "noValue": "0",
+                        "decimals": 0,
+                        "color": {
+                          "mode": "fixed",
+                          "fixedColor": "red"
+                        }
+                      },
+                      "overrides": []
+                    }
+                  },
+                  {
+                    "type": "stat",
+                    "id": 4,
+                    "title": "Client connects",
+                    "description": "WiFi and wired client connections.",
+                    "datasource": {
+                      "type": "victoriametrics-logs-datasource",
+                      "uid": "VictoriaLogs"
+                    },
+                    "gridPos": {
+                      "h": 4,
+                      "w": 4,
+                      "x": 8,
+                      "y": 1
+                    },
+                    "targets": [
+                      {
+                        "refId": "A",
+                        "datasource": {
+                          "type": "victoriametrics-logs-datasource",
+                          "uid": "VictoriaLogs"
+                        },
+                        "editorMode": "code",
+                        "expr": "app_name:CEF cef.extension.UNIFIhost:~\"$site\" cef.device_event_class_id:in(400,403,412) | stats count() events",
+                        "queryType": "stats"
+                      }
+                    ],
+                    "options": {
+                      "reduceOptions": {
+                        "calcs": [
+                          "lastNotNull"
+                        ],
+                        "fields": "",
+                        "values": false
+                      },
+                      "colorMode": "value",
+                      "graphMode": "none",
+                      "textMode": "value",
+                      "justifyMode": "center"
+                    },
+                    "fieldConfig": {
+                      "defaults": {
+                        "unit": "short",
+                        "noValue": "0",
+                        "decimals": 0,
+                        "color": {
+                          "mode": "fixed",
+                          "fixedColor": "blue"
+                        }
+                      },
+                      "overrides": []
+                    }
+                  },
+                  {
+                    "type": "stat",
+                    "id": 5,
+                    "title": "VPN connects",
+                    "description": "VPN client connections.",
+                    "datasource": {
+                      "type": "victoriametrics-logs-datasource",
+                      "uid": "VictoriaLogs"
+                    },
+                    "gridPos": {
+                      "h": 4,
+                      "w": 4,
+                      "x": 12,
+                      "y": 1
+                    },
+                    "targets": [
+                      {
+                        "refId": "A",
+                        "datasource": {
+                          "type": "victoriametrics-logs-datasource",
+                          "uid": "VictoriaLogs"
+                        },
+                        "editorMode": "code",
+                        "expr": "app_name:CEF cef.extension.UNIFIhost:~\"$site\" cef.device_event_class_id:520 | stats count() events",
+                        "queryType": "stats"
+                      }
+                    ],
+                    "options": {
+                      "reduceOptions": {
+                        "calcs": [
+                          "lastNotNull"
+                        ],
+                        "fields": "",
+                        "values": false
+                      },
+                      "colorMode": "value",
+                      "graphMode": "none",
+                      "textMode": "value",
+                      "justifyMode": "center"
+                    },
+                    "fieldConfig": {
+                      "defaults": {
+                        "unit": "short",
+                        "noValue": "0",
+                        "decimals": 0,
+                        "color": {
+                          "mode": "fixed",
+                          "fixedColor": "purple"
+                        }
+                      },
+                      "overrides": []
+                    }
+                  },
+                  {
+                    "type": "stat",
+                    "id": 6,
+                    "title": "Admin logins",
+                    "description": "Logins to UniFi OS.",
+                    "datasource": {
+                      "type": "victoriametrics-logs-datasource",
+                      "uid": "VictoriaLogs"
+                    },
+                    "gridPos": {
+                      "h": 4,
+                      "w": 4,
+                      "x": 16,
+                      "y": 1
+                    },
+                    "targets": [
+                      {
+                        "refId": "A",
+                        "datasource": {
+                          "type": "victoriametrics-logs-datasource",
+                          "uid": "VictoriaLogs"
+                        },
+                        "editorMode": "code",
+                        "expr": "app_name:CEF cef.extension.UNIFIhost:~\"$site\" cef.device_event_class_id:1000 | stats count() events",
+                        "queryType": "stats"
+                      }
+                    ],
+                    "options": {
+                      "reduceOptions": {
+                        "calcs": [
+                          "lastNotNull"
+                        ],
+                        "fields": "",
+                        "values": false
+                      },
+                      "colorMode": "value",
+                      "graphMode": "none",
+                      "textMode": "value",
+                      "justifyMode": "center"
+                    },
+                    "fieldConfig": {
+                      "defaults": {
+                        "unit": "short",
+                        "noValue": "0",
+                        "decimals": 0,
+                        "color": {
+                          "mode": "fixed",
+                          "fixedColor": "yellow"
+                        }
+                      },
+                      "overrides": []
+                    }
+                  },
+                  {
+                    "type": "stat",
+                    "id": 7,
+                    "title": "Config changes",
+                    "description": "Configuration created, changed or removed.",
+                    "datasource": {
+                      "type": "victoriametrics-logs-datasource",
+                      "uid": "VictoriaLogs"
+                    },
+                    "gridPos": {
+                      "h": 4,
+                      "w": 4,
+                      "x": 20,
+                      "y": 1
+                    },
+                    "targets": [
+                      {
+                        "refId": "A",
+                        "datasource": {
+                          "type": "victoriametrics-logs-datasource",
+                          "uid": "VictoriaLogs"
+                        },
+                        "editorMode": "code",
+                        "expr": "app_name:CEF cef.extension.UNIFIhost:~\"$site\" cef.device_event_class_id:in(545,546,1004,1005,1007) | stats count() events",
+                        "queryType": "stats"
+                      }
+                    ],
+                    "options": {
+                      "reduceOptions": {
+                        "calcs": [
+                          "lastNotNull"
+                        ],
+                        "fields": "",
+                        "values": false
+                      },
+                      "colorMode": "value",
+                      "graphMode": "none",
+                      "textMode": "value",
+                      "justifyMode": "center"
+                    },
+                    "fieldConfig": {
+                      "defaults": {
+                        "unit": "short",
+                        "noValue": "0",
+                        "decimals": 0,
+                        "color": {
+                          "mode": "fixed",
+                          "fixedColor": "yellow"
+                        }
+                      },
+                      "overrides": []
+                    }
+                  },
+                  {
+                    "type": "timeseries",
+                    "id": 8,
+                    "title": "Events by type",
+                    "description": "Every UniFi Network event (CEF syslog), by event type.",
+                    "datasource": {
+                      "type": "victoriametrics-logs-datasource",
+                      "uid": "VictoriaLogs"
+                    },
+                    "gridPos": {
+                      "h": 8,
+                      "w": 24,
+                      "x": 0,
+                      "y": 5
+                    },
+                    "targets": [
+                      {
+                        "refId": "A",
+                        "datasource": {
+                          "type": "victoriametrics-logs-datasource",
+                          "uid": "VictoriaLogs"
+                        },
+                        "editorMode": "code",
+                        "expr": "app_name:CEF cef.extension.UNIFIhost:~\"$site\" | stats by (cef.name) count() events",
+                        "queryType": "statsRange",
+                        "legendFormat": "{{cef.name}}"
+                      }
+                    ],
+                    "options": {
+                      "legend": {
+                        "displayMode": "table",
+                        "placement": "right",
+                        "calcs": [
+                          "sum"
+                        ],
+                        "sortBy": "Total",
+                        "sortDesc": true
+                      },
+                      "tooltip": {
+                        "mode": "multi",
+                        "sort": "desc"
+                      }
+                    },
+                    "fieldConfig": {
+                      "defaults": {
+                        "unit": "short",
+                        "custom": {
+                          "drawStyle": "bars",
+                          "fillOpacity": 80,
+                          "lineWidth": 1,
+                          "stacking": {
+                            "mode": "normal",
+                            "group": "A"
+                          }
+                        }
+                      },
+                      "overrides": []
+                    }
+                  },
+                  {
+                    "type": "row",
+                    "id": 9,
+                    "title": "Security",
+                    "collapsed": false,
+                    "gridPos": {
+                      "h": 1,
+                      "w": 24,
+                      "x": 0,
+                      "y": 13
+                    },
+                    "panels": []
+                  },
+                  {
+                    "type": "timeseries",
+                    "id": 10,
+                    "title": "Firewall blocks by source zone",
+                    "description": "Blocked connections, by the zone they came from.",
+                    "datasource": {
+                      "type": "victoriametrics-logs-datasource",
+                      "uid": "VictoriaLogs"
+                    },
+                    "gridPos": {
+                      "h": 8,
+                      "w": 12,
+                      "x": 0,
+                      "y": 14
+                    },
+                    "targets": [
+                      {
+                        "refId": "A",
+                        "datasource": {
+                          "type": "victoriametrics-logs-datasource",
+                          "uid": "VictoriaLogs"
+                        },
+                        "editorMode": "code",
+                        "expr": "app_name:CEF cef.extension.UNIFIhost:~\"$site\" cef.device_event_class_id:203 | stats by (cef.extension.UNIFIsrcZone) count() blocks",
+                        "queryType": "statsRange",
+                        "legendFormat": "{{cef.extension.UNIFIsrcZone}}"
+                      }
+                    ],
+                    "options": {
+                      "legend": {
+                        "displayMode": "table",
+                        "placement": "right",
+                        "calcs": [
+                          "sum"
+                        ],
+                        "sortBy": "Total",
+                        "sortDesc": true
+                      },
+                      "tooltip": {
+                        "mode": "multi",
+                        "sort": "desc"
+                      }
+                    },
+                    "fieldConfig": {
+                      "defaults": {
+                        "unit": "short",
+                        "custom": {
+                          "drawStyle": "bars",
+                          "fillOpacity": 80,
+                          "lineWidth": 1,
+                          "stacking": {
+                            "mode": "normal",
+                            "group": "A"
+                          }
+                        }
+                      },
+                      "overrides": []
+                    }
+                  },
+                  {
+                    "type": "bargauge",
+                    "id": 11,
+                    "title": "Most-blocked clients",
+                    "description": "Clients with the most blocked connections in the time range.",
+                    "datasource": {
+                      "type": "victoriametrics-logs-datasource",
+                      "uid": "VictoriaLogs"
+                    },
+                    "gridPos": {
+                      "h": 8,
+                      "w": 12,
+                      "x": 12,
+                      "y": 14
+                    },
+                    "targets": [
+                      {
+                        "refId": "A",
+                        "datasource": {
+                          "type": "victoriametrics-logs-datasource",
+                          "uid": "VictoriaLogs"
+                        },
+                        "editorMode": "code",
+                        "expr": "app_name:CEF cef.extension.UNIFIhost:~\"$site\" cef.device_event_class_id:203 | stats by (cef.extension.UNIFIsrcClientAlias, cef.extension.UNIFIsrcZone) count() blocks | sort by (blocks desc) | limit 10",
+                        "queryType": "stats",
+                        "legendFormat": "{{cef.extension.UNIFIsrcClientAlias}} ({{cef.extension.UNIFIsrcZone}})"
+                      }
+                    ],
+                    "options": {
+                      "orientation": "horizontal",
+                      "displayMode": "basic",
+                      "showUnfilled": true,
+                      "valueMode": "color",
+                      "namePlacement": "left",
+                      "sizing": "auto",
+                      "reduceOptions": {
+                        "calcs": [
+                          "lastNotNull"
+                        ],
+                        "fields": "",
+                        "values": false
+                      }
+                    },
+                    "fieldConfig": {
+                      "defaults": {
+                        "unit": "short",
+                        "color": {
+                          "mode": "fixed",
+                          "fixedColor": "blue"
+                        }
+                      },
+                      "overrides": []
+                    }
+                  },
+                  {
+                    "type": "bargauge",
+                    "id": 12,
+                    "title": "Most-blocked destinations",
+                    "description": "Destinations blocked most often in the time range.",
+                    "datasource": {
+                      "type": "victoriametrics-logs-datasource",
+                      "uid": "VictoriaLogs"
+                    },
+                    "gridPos": {
+                      "h": 8,
+                      "w": 12,
+                      "x": 0,
+                      "y": 22
+                    },
+                    "targets": [
+                      {
+                        "refId": "A",
+                        "datasource": {
+                          "type": "victoriametrics-logs-datasource",
+                          "uid": "VictoriaLogs"
+                        },
+                        "editorMode": "code",
+                        "expr": "app_name:CEF cef.extension.UNIFIhost:~\"$site\" cef.device_event_class_id:203 | stats by (cef.extension.dst, cef.extension.dpt, cef.extension.proto, cef.extension.app) count() blocks | sort by (blocks desc) | limit 10",
+                        "queryType": "stats",
+                        "legendFormat": "{{cef.extension.dst}}:{{cef.extension.dpt}} {{cef.extension.proto}} {{cef.extension.app}}"
+                      }
+                    ],
+                    "options": {
+                      "orientation": "horizontal",
+                      "displayMode": "basic",
+                      "showUnfilled": true,
+                      "valueMode": "color",
+                      "namePlacement": "left",
+                      "sizing": "auto",
+                      "reduceOptions": {
+                        "calcs": [
+                          "lastNotNull"
+                        ],
+                        "fields": "",
+                        "values": false
+                      }
+                    },
+                    "fieldConfig": {
+                      "defaults": {
+                        "unit": "short",
+                        "color": {
+                          "mode": "fixed",
+                          "fixedColor": "blue"
+                        }
+                      },
+                      "overrides": []
+                    }
+                  },
+                  {
+                    "type": "logs",
+                    "id": 13,
+                    "title": "Threats blocked",
+                    "description": "IDS/IPS detections, newest first.",
+                    "datasource": {
+                      "type": "victoriametrics-logs-datasource",
+                      "uid": "VictoriaLogs"
+                    },
+                    "gridPos": {
+                      "h": 8,
+                      "w": 12,
+                      "x": 12,
+                      "y": 22
+                    },
+                    "targets": [
+                      {
+                        "refId": "A",
+                        "datasource": {
+                          "type": "victoriametrics-logs-datasource",
+                          "uid": "VictoriaLogs"
+                        },
+                        "editorMode": "code",
+                        "expr": "app_name:CEF cef.extension.UNIFIhost:~\"$site\" cef.device_event_class_id:201 | format \"[<cef.extension.UNIFIrisk>] <cef.extension.msg> Signature: <cef.extension.UNIFIipsSignature>\" as _msg",
+                        "queryType": "instant"
+                      }
+                    ],
+                    "options": {
+                      "showTime": true,
+                      "wrapLogMessage": true,
+                      "sortOrder": "Descending",
+                      "enableLogDetails": true,
+                      "dedupStrategy": "none",
+                      "prettifyLogMessage": false
+                    }
+                  },
+                  {
+                    "type": "row",
+                    "id": 14,
+                    "title": "Clients",
+                    "collapsed": false,
+                    "gridPos": {
+                      "h": 1,
+                      "w": 24,
+                      "x": 0,
+                      "y": 30
+                    },
+                    "panels": []
+                  },
+                  {
+                    "type": "timeseries",
+                    "id": 15,
+                    "title": "Client connects, disconnects and roams",
+                    "description": "WiFi and wired client events.",
+                    "datasource": {
+                      "type": "victoriametrics-logs-datasource",
+                      "uid": "VictoriaLogs"
+                    },
+                    "gridPos": {
+                      "h": 8,
+                      "w": 12,
+                      "x": 0,
+                      "y": 31
+                    },
+                    "targets": [
+                      {
+                        "refId": "A",
+                        "datasource": {
+                          "type": "victoriametrics-logs-datasource",
+                          "uid": "VictoriaLogs"
+                        },
+                        "editorMode": "code",
+                        "expr": "app_name:CEF cef.extension.UNIFIhost:~\"$site\" cef.device_event_class_id:in(400,401,402,403,404,412,413) | stats by (cef.name) count() events",
+                        "queryType": "statsRange",
+                        "legendFormat": "{{cef.name}}"
+                      }
+                    ],
+                    "options": {
+                      "legend": {
+                        "displayMode": "table",
+                        "placement": "right",
+                        "calcs": [
+                          "sum"
+                        ],
+                        "sortBy": "Total",
+                        "sortDesc": true
+                      },
+                      "tooltip": {
+                        "mode": "multi",
+                        "sort": "desc"
+                      }
+                    },
+                    "fieldConfig": {
+                      "defaults": {
+                        "unit": "short",
+                        "custom": {
+                          "drawStyle": "bars",
+                          "fillOpacity": 80,
+                          "lineWidth": 1,
+                          "stacking": {
+                            "mode": "normal",
+                            "group": "A"
+                          }
+                        }
+                      },
+                      "overrides": []
+                    }
+                  },
+                  {
+                    "type": "bargauge",
+                    "id": 16,
+                    "title": "Average signal at connect or roam, by AP",
+                    "description": "Mean client signal (dBm) when clients join or roam to each AP. Lower is worse.",
+                    "datasource": {
+                      "type": "victoriametrics-logs-datasource",
+                      "uid": "VictoriaLogs"
+                    },
+                    "gridPos": {
+                      "h": 8,
+                      "w": 12,
+                      "x": 12,
+                      "y": 31
+                    },
+                    "targets": [
+                      {
+                        "refId": "A",
+                        "datasource": {
+                          "type": "victoriametrics-logs-datasource",
+                          "uid": "VictoriaLogs"
+                        },
+                        "editorMode": "code",
+                        "expr": "app_name:CEF cef.extension.UNIFIhost:~\"$site\" cef.device_event_class_id:in(400,402) | stats by (cef.extension.UNIFIconnectedToDeviceName) avg(cef.extension.UNIFIWiFiRssi) rssi | sort by (rssi)",
+                        "queryType": "stats",
+                        "legendFormat": "{{cef.extension.UNIFIconnectedToDeviceName}}"
+                      }
+                    ],
+                    "options": {
+                      "orientation": "horizontal",
+                      "displayMode": "basic",
+                      "showUnfilled": true,
+                      "valueMode": "color",
+                      "namePlacement": "left",
+                      "sizing": "auto",
+                      "reduceOptions": {
+                        "calcs": [
+                          "lastNotNull"
+                        ],
+                        "fields": "",
+                        "values": false
+                      }
+                    },
+                    "fieldConfig": {
+                      "defaults": {
+                        "unit": "dBm",
+                        "color": {
+                          "mode": "thresholds",
+                          "fixedColor": "blue"
+                        },
+                        "thresholds": {
+                          "mode": "absolute",
+                          "steps": [
+                            {
+                              "color": "red",
+                              "value": null
+                            },
+                            {
+                              "color": "orange",
+                              "value": -75
+                            },
+                            {
+                              "color": "green",
+                              "value": -65
+                            }
+                          ]
+                        },
+                        "min": -90,
+                        "max": -30
+                      },
+                      "overrides": []
+                    }
+                  },
+                  {
+                    "type": "bargauge",
+                    "id": 17,
+                    "title": "Weakest-signal clients",
+                    "description": "Clients with the lowest mean signal (dBm) at connect or roam.",
+                    "datasource": {
+                      "type": "victoriametrics-logs-datasource",
+                      "uid": "VictoriaLogs"
+                    },
+                    "gridPos": {
+                      "h": 8,
+                      "w": 12,
+                      "x": 0,
+                      "y": 39
+                    },
+                    "targets": [
+                      {
+                        "refId": "A",
+                        "datasource": {
+                          "type": "victoriametrics-logs-datasource",
+                          "uid": "VictoriaLogs"
+                        },
+                        "editorMode": "code",
+                        "expr": "app_name:CEF cef.extension.UNIFIhost:~\"$site\" cef.device_event_class_id:in(400,402) | stats by (cef.extension.UNIFIclientAlias) avg(cef.extension.UNIFIWiFiRssi) rssi | sort by (rssi) | limit 10",
+                        "queryType": "stats",
+                        "legendFormat": "{{cef.extension.UNIFIclientAlias}}"
+                      }
+                    ],
+                    "options": {
+                      "orientation": "horizontal",
+                      "displayMode": "basic",
+                      "showUnfilled": true,
+                      "valueMode": "color",
+                      "namePlacement": "left",
+                      "sizing": "auto",
+                      "reduceOptions": {
+                        "calcs": [
+                          "lastNotNull"
+                        ],
+                        "fields": "",
+                        "values": false
+                      }
+                    },
+                    "fieldConfig": {
+                      "defaults": {
+                        "unit": "dBm",
+                        "color": {
+                          "mode": "thresholds",
+                          "fixedColor": "blue"
+                        },
+                        "thresholds": {
+                          "mode": "absolute",
+                          "steps": [
+                            {
+                              "color": "red",
+                              "value": null
+                            },
+                            {
+                              "color": "orange",
+                              "value": -75
+                            },
+                            {
+                              "color": "green",
+                              "value": -65
+                            }
+                          ]
+                        },
+                        "min": -90,
+                        "max": -30
+                      },
+                      "overrides": []
+                    }
+                  },
+                  {
+                    "type": "logs",
+                    "id": 18,
+                    "title": "Client events",
+                    "description": "Client connects, disconnects and roams, newest first.",
+                    "datasource": {
+                      "type": "victoriametrics-logs-datasource",
+                      "uid": "VictoriaLogs"
+                    },
+                    "gridPos": {
+                      "h": 8,
+                      "w": 12,
+                      "x": 12,
+                      "y": 39
+                    },
+                    "targets": [
+                      {
+                        "refId": "A",
+                        "datasource": {
+                          "type": "victoriametrics-logs-datasource",
+                          "uid": "VictoriaLogs"
+                        },
+                        "editorMode": "code",
+                        "expr": "app_name:CEF cef.extension.UNIFIhost:~\"$site\" cef.device_event_class_id:in(400,401,402,403,404,412,413) | format \"<cef.extension.msg>\" as _msg",
+                        "queryType": "instant"
+                      }
+                    ],
+                    "options": {
+                      "showTime": true,
+                      "wrapLogMessage": true,
+                      "sortOrder": "Descending",
+                      "enableLogDetails": true,
+                      "dedupStrategy": "none",
+                      "prettifyLogMessage": false
+                    }
+                  },
+                  {
+                    "type": "row",
+                    "id": 19,
+                    "title": "Admin and system",
+                    "collapsed": false,
+                    "gridPos": {
+                      "h": 1,
+                      "w": 24,
+                      "x": 0,
+                      "y": 47
+                    },
+                    "panels": []
+                  },
+                  {
+                    "type": "logs",
+                    "id": 20,
+                    "title": "Admin and system events",
+                    "description": "Logins, config changes, VPN, updates, backups, WAN and device events.",
+                    "datasource": {
+                      "type": "victoriametrics-logs-datasource",
+                      "uid": "VictoriaLogs"
+                    },
+                    "gridPos": {
+                      "h": 8,
+                      "w": 24,
+                      "x": 0,
+                      "y": 48
+                    },
+                    "targets": [
+                      {
+                        "refId": "A",
+                        "datasource": {
+                          "type": "victoriametrics-logs-datasource",
+                          "uid": "VictoriaLogs"
+                        },
+                        "editorMode": "code",
+                        "expr": "app_name:CEF cef.extension.UNIFIhost:~\"$site\" NOT cef.device_event_class_id:in(203,201,542,543,400,401,402,403,404,412,413) | format \"<cef.name>: <cef.extension.msg>\" as _msg",
+                        "queryType": "instant"
+                      }
+                    ],
+                    "options": {
+                      "showTime": true,
+                      "wrapLogMessage": true,
+                      "sortOrder": "Descending",
+                      "enableLogDetails": true,
+                      "dedupStrategy": "none",
+                      "prettifyLogMessage": false
+                    }
+                  },
+                  {
+                    "type": "timeseries",
+                    "id": 21,
+                    "title": "Device log lines by device",
+                    "description": "Syslog volume from UniFi devices (all sites; the site picker doesn't apply).",
+                    "datasource": {
+                      "type": "victoriametrics-logs-datasource",
+                      "uid": "VictoriaLogs"
+                    },
+                    "gridPos": {
+                      "h": 8,
+                      "w": 12,
+                      "x": 0,
+                      "y": 56
+                    },
+                    "targets": [
+                      {
+                        "refId": "A",
+                        "datasource": {
+                          "type": "victoriametrics-logs-datasource",
+                          "uid": "VictoriaLogs"
+                        },
+                        "editorMode": "code",
+                        "expr": "NOT app_name:CEF hostname:* NOT host:* NOT kubernetes.pod_name:* | stats by (hostname) count() lines",
+                        "queryType": "statsRange",
+                        "legendFormat": "{{hostname}}"
+                      }
+                    ],
+                    "options": {
+                      "legend": {
+                        "displayMode": "table",
+                        "placement": "right",
+                        "calcs": [
+                          "sum"
+                        ],
+                        "sortBy": "Total",
+                        "sortDesc": true
+                      },
+                      "tooltip": {
+                        "mode": "multi",
+                        "sort": "desc"
+                      }
+                    },
+                    "fieldConfig": {
+                      "defaults": {
+                        "unit": "short",
+                        "custom": {
+                          "drawStyle": "bars",
+                          "fillOpacity": 80,
+                          "lineWidth": 1,
+                          "stacking": {
+                            "mode": "normal",
+                            "group": "A"
+                          }
+                        }
+                      },
+                      "overrides": []
+                    }
+                  },
+                  {
+                    "type": "logs",
+                    "id": 22,
+                    "title": "Device errors",
+                    "description": "Error-level device syslog, newest first (all sites). Much of it is routine firmware noise.",
+                    "datasource": {
+                      "type": "victoriametrics-logs-datasource",
+                      "uid": "VictoriaLogs"
+                    },
+                    "gridPos": {
+                      "h": 8,
+                      "w": 12,
+                      "x": 12,
+                      "y": 56
+                    },
+                    "targets": [
+                      {
+                        "refId": "A",
+                        "datasource": {
+                          "type": "victoriametrics-logs-datasource",
+                          "uid": "VictoriaLogs"
+                        },
+                        "editorMode": "code",
+                        "expr": "NOT app_name:CEF hostname:* NOT host:* NOT kubernetes.pod_name:* level:~\"err|crit|alert|emerg\"",
+                        "queryType": "instant"
+                      }
+                    ],
+                    "options": {
+                      "showTime": true,
+                      "wrapLogMessage": true,
+                      "sortOrder": "Descending",
+                      "enableLogDetails": true,
+                      "dedupStrategy": "none",
+                      "prettifyLogMessage": false
+                    }
+                  }
+                ]
+              }
