@@ -80,11 +80,15 @@ spec:
         readOnlyRootFilesystem: true
         capabilities:
           drop: [ALL]
+      # CPU capped: on some nodes (cobbler-n01, -n03) the journal reader
+      # burned most of a core per line during the 12h backfill, next to the
+      # Postgres primaries. The cap only slows it down.
       resources:
         requests:
           cpu: 10m
           memory: 64Mi
         limits:
+          cpu: 250m
           memory: 256Mi
       configMap:
         content: |
