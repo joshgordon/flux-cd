@@ -73,6 +73,18 @@ spec:
             - port: "5432"
               protocol: TCP
 
+    # Grafana's database (clusters/cobbler/monitoring/grafana-db.yml). Just
+    # the Grafana pods, not the whole monitoring namespace: that namespace
+    # also holds the ingest vmauth that LAN hosts push to.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+            app.kubernetes.io/name: grafana
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+
     # vmagent: Postgres metrics exporter (clusters/cobbler/monitoring/scrapes.yml).
     - fromEndpoints:
         - matchLabels:

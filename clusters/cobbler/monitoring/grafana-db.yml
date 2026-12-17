@@ -1,0 +1,82 @@
+---
+# Grafana's database on the shared CNPG cluster, so more than one Grafana
+# replica can run (SQLite on a RWO volume allowed exactly one). Same layout
+# as miniflux: the credentials live in OpenBao and are read twice, once in
+# `postgres` for the CNPG role and once here for Grafana's environment.
+#
+# Created before merging:
+#   bao kv put secret/external-secrets/db/grafana \
+#     username=grafana password="$(openssl rand -base64 32 | tr -d '/+=')"
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: grafana-db-creds
+  namespace: postgres
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: openbao
+  target:
+    name: grafana-db-creds
+    template:
+      type: kubernetes.io/basic-auth
+  data:
+    - secretKey: username
+      remoteRef:
+        key: external-secrets/db/grafana
+        property: username
+    - secretKey: password
+      remoteRef:
+        key: external-secrets/db/grafana
+        property: password
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: shared-grafana
+  namespace: postgres
+spec:
+  cluster:
+    name: shared
+  name: grafana
+  ensure: present
+  login: true
+  passwordSecret:
+    name: grafana-db-creds
+  databaseRoleReclaimPolicy: retain
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: shared-grafana
+  namespace: postgres
+spec:
+  cluster:
+    name: shared
+  name: grafana
+  owner: grafana
+---
+# Grafana's copy, read as GF_DATABASE_USER / GF_DATABASE_PASSWORD (see the
+# grafana values in victoria-metrics.yml).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: grafana-db
+  namespace: monitoring
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: openbao
+  target:
+    name: grafana-db
+  data:
+    - secretKey: username
+      remoteRef:
+        key: external-secrets/db/grafana
+        property: username
+    - secretKey: password
+      remoteRef:
+        key: external-secrets/db/grafana
+        property: password
