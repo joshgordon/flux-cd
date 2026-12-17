@@ -35,6 +35,12 @@ spec:
         name: victoriametrics
         namespace: flux-system
       interval: 10m
+  # Dashboards kept in the repo as JSON (patched community ones), merged into
+  # the values below.
+  valuesFrom:
+    - kind: ConfigMap
+      name: grafana-dashboard-smartmon
+      valuesKey: values.yaml
   install:
     crds: Create
   upgrade:
@@ -374,12 +380,7 @@ spec:
             gnetId: 23725
             revision: 1
             datasource: [{name: DS_PROMXY, value: VictoriaMetrics}]
-          # SMART from Debian's prometheus-node-exporter-collectors
-          # (smartmon_*), as pushed by hosts with ingest_smartmon.
-          smartmon:
-            gnetId: 10530
-            revision: 7
-            datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
+          # smartmon (grafana.com 10530, patched) is in dashboards/smartmon.yml.
 
       grafana.ini:
         server:
