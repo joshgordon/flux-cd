@@ -9,5 +9,7 @@ all:
           ansible_host: willie.bluesmoke.network
           ansible_user: root
         santas-little-helper:
-          ansible_host: santas-little-helper.bluesmoke.network
+          ansible_host: slh.bluesmoke.network
         frigate:
+        skinner:
+          ansible_host: skinner.al.bluesmoke.network
