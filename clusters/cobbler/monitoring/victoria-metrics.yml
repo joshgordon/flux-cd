@@ -225,6 +225,33 @@ spec:
         # /etc/vm/secrets/alertmanager-slack/.
         secrets:
           - alertmanager-slack
+        # Silences and the notification log live in Alertmanager's data
+        # dir. With one replica on an emptyDir, every pod restart (any
+        # kured drain) wiped all silences. Two replicas gossip silences
+        # to each other, so one restarting loses nothing, and a Longhorn
+        # volume each keeps them even if both restart. The chart points
+        # vmalert at every replica (it loops over replicaCount), and
+        # Alertmanager's clustering dedupes the notifications.
+        replicaCount: 2
+        storage:
+          volumeClaimTemplate:
+            spec:
+              storageClassName: longhorn
+              accessModes: ["ReadWriteOnce"]
+              resources:
+                requests:
+                  storage: 1Gi
+        podDisruptionBudget:
+          maxUnavailable: 1
+        affinity:
+          podAntiAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                podAffinityTerm:
+                  topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: vmalertmanager
       config:
         route:
           receiver: slack
