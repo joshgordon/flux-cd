@@ -108,3 +108,24 @@ spec:
           annotations:
             summary: "{{ $labels.host }} is running hot."
             description: "{{ $labels.host }} {{ $labels.chip }}/{{ $labels.sensor }} has been at {{ $value | printf \"%.0f\" }}°C for 15 minutes, within 5°C of its critical limit. Check its fan and airflow."
+        # ECC memory errors, from the kernel's EDAC counters. Only hosts
+        # with ECC RAM and an EDAC driver export these (today just the
+        # R730xd). A corrected error was fixed in flight, but they cluster
+        # on a failing DIMM, so even one is worth a look. The EDAC csrow
+        # is "unknown" on these platforms; the BMC's event log (iDRAC SEL)
+        # names the DIMM slot. increase() copes with the counter resetting
+        # on reboot; the alert clears an hour after the last error.
+        - alert: HostMemoryCorrectedErrors
+          expr: increase(node_edac_correctable_errors_total{host!=""}[1h]) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.host }} corrected ECC memory errors."
+            description: "Memory controller {{ $labels.controller }} on {{ $labels.host }} corrected {{ $value | printf \"%.0f\" }} memory error(s) in the last hour. One-offs happen; repeats usually mean a failing DIMM. Check the BMC event log for which slot."
+        - alert: HostMemoryUncorrectableErrors
+          expr: increase(node_edac_uncorrectable_errors_total{host!=""}[1h]) > 0
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.host }} had an UNCORRECTABLE memory error."
+            description: "Memory controller {{ $labels.controller }} on {{ $labels.host }} reported {{ $value | printf \"%.0f\" }} uncorrectable memory error(s) in the last hour. Data in RAM was corrupted and ECC could not fix it; expect crashes or bad data. Check the BMC event log and replace the DIMM."
