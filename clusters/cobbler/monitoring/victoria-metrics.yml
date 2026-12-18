@@ -233,6 +233,13 @@ spec:
         # vmalert at every replica (it loops over replicaCount), and
         # Alertmanager's clustering dedupes the notifications.
         replicaCount: 2
+        # A restarted pod rejoins under a new peer ID via the
+        # --cluster.peer DNS names, so the old ID never comes back. The
+        # default 6h reconnect timeout kept each restart's old ID as a
+        # "failed peer" for 6h, which fires AlertmanagerClusterFailedPeers
+        # (after 15m) on every kured drain. 5m forgets it well before that.
+        extraArgs:
+          cluster.reconnect-timeout: 5m
         storage:
           volumeClaimTemplate:
             spec:
