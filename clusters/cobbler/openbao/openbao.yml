@@ -182,8 +182,28 @@ spec:
               disable_hostname = true
             }
 
+            # retry_join only acts on a member with no Raft data (a rebuilt
+            # or brand-new pod). It tries each address until it finds the
+            # leader and joins through it, then the transit seal unseals it.
+            # Members that are already joined ignore it. The cert only names
+            # vault.cobbler.gordns.net, so verify against that rather than
+            # the pod address; it's a public Let's Encrypt cert, so the
+            # system CA bundle is enough.
             storage "raft" {
               path = "/openbao/data"
+
+              retry_join {
+                leader_api_addr       = "https://openbao-openbao-0.openbao-openbao-internal.openbao.svc.cluster.local.:8200"
+                leader_tls_servername = "vault.cobbler.gordns.net"
+              }
+              retry_join {
+                leader_api_addr       = "https://openbao-openbao-1.openbao-openbao-internal.openbao.svc.cluster.local.:8200"
+                leader_tls_servername = "vault.cobbler.gordns.net"
+              }
+              retry_join {
+                leader_api_addr       = "https://openbao-openbao-2.openbao-openbao-internal.openbao.svc.cluster.local.:8200"
+                leader_tls_servername = "vault.cobbler.gordns.net"
+              }
             }
 
             service_registration "kubernetes" {}
