@@ -126,6 +126,19 @@ spec:
               reason: "ext_authz denied or failed (UAEX); never reached a backend"
               expression:
                 - evt.Unmarshaled.envoy.response_flags == 'UAEX'
+          # Plex apps look up every item in a season or library at once, e.g. 51
+          # distinct /library/metadata/<id> paths in about 2s. Each id counts as
+          # a new file name, so http-crawl-non_statics (capacity 40) banned a
+          # legitimate client. Only successful lookups are ignored; failed ones
+          # and all other Plex paths still count.
+          plex-metadata-whitelist.yaml: |
+            name: joshgordon/plex-metadata-whitelist
+            description: "Ignore successful Plex item lookups; apps fetch them in bursts"
+            filter: "evt.Meta.service == 'http' && evt.Meta.target_fqdn in ['plex.joshgordon.app', 'plex.joshgordon.app:443']"
+            whitelist:
+              reason: "Plex client metadata burst"
+              expression:
+                - evt.Meta.http_status == '200' && evt.Meta.http_path matches '^/library/metadata/[0-9]+([?]|$)'
 
       profiles.yaml: |
         name: default_ip_remediation
