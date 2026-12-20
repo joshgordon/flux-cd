@@ -217,6 +217,8 @@ spec:
       loadBalancerIP: ""
       extraLabels:
         expose: "true"
+    injector:
+      replicas: 2
   targetNamespace: openbao
   install:
     createNamespace: true
