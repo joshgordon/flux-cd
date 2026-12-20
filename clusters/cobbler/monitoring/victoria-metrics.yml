@@ -73,7 +73,7 @@ spec:
                 expr: |
                   up{job=~".*(victoriametrics|vmselect|vminsert|vmstorage|vmagent|vmalert|vmsingle|vmalertmanager|vmauth).*"} == 0
                   unless on (namespace, pod)
-                    (kube_pod_info * on (node) group_left () (max_over_time(kube_node_spec_unschedulable[10m]) == 1))
+                    (kube_pod_info * on (node) group_left () (max by (node) (max_over_time(kube_node_spec_unschedulable[10m])) == 1))
         vl-health:
           rules:
             ServiceDown:
@@ -81,7 +81,7 @@ spec:
                 expr: |
                   up{job=~".*(victoria-?logs|vlstorage|vlselect|vlinsert|vlagent).*"} == 0
                   unless on (namespace, pod)
-                    (kube_pod_info * on (node) group_left () (max_over_time(kube_node_spec_unschedulable[10m]) == 1))
+                    (kube_pod_info * on (node) group_left () (max by (node) (max_over_time(kube_node_spec_unschedulable[10m])) == 1))
 
     # Kubernetes / Views / Global's job picker lists every node_* job and
     # defaults to the first, integrations/unix: the hosts pushing through
@@ -434,36 +434,36 @@ spec:
           unifi-client-insights:
             gnetId: 11315
             revision: 9
-            datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
+            datasource: [{ name: DS_PROMETHEUS, value: VictoriaMetrics }]
           unifi-client-dpi:
             gnetId: 11310
             revision: 5
-            datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
+            datasource: [{ name: DS_PROMETHEUS, value: VictoriaMetrics }]
           unifi-network-sites:
             gnetId: 11311
             revision: 5
-            datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
+            datasource: [{ name: DS_PROMETHEUS, value: VictoriaMetrics }]
           unifi-usw-insights:
             gnetId: 11312
             revision: 9
-            datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
+            datasource: [{ name: DS_PROMETHEUS, value: VictoriaMetrics }]
           unifi-usg-insights:
             gnetId: 11313
             revision: 9
-            datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
+            datasource: [{ name: DS_PROMETHEUS, value: VictoriaMetrics }]
           unifi-uap-insights:
             gnetId: 11314
             revision: 10
-            datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
+            datasource: [{ name: DS_PROMETHEUS, value: VictoriaMetrics }]
         platform:
           cilium-agent:
             gnetId: 16611
             revision: 1
-            datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
+            datasource: [{ name: DS_PROMETHEUS, value: VictoriaMetrics }]
           cilium-operator:
             gnetId: 16612
             revision: 1
-            datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
+            datasource: [{ name: DS_PROMETHEUS, value: VictoriaMetrics }]
           # Picks its data source from a dashboard variable.
           cert-manager:
             gnetId: 20842
@@ -471,25 +471,25 @@ spec:
           crowdsec:
             gnetId: 21419
             revision: 6
-            datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
+            datasource: [{ name: DS_PROMETHEUS, value: VictoriaMetrics }]
           cloudnative-pg:
             gnetId: 20417
             revision: 5
             datasource:
-              - {name: DS_PROMETHEUS, value: VictoriaMetrics}
-              - {name: DS_EXPRESSION, value: __expr__}
+              - { name: DS_PROMETHEUS, value: VictoriaMetrics }
+              - { name: DS_EXPRESSION, value: __expr__ }
           longhorn:
             gnetId: 16888
             revision: 14
-            datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
+            datasource: [{ name: DS_PROMETHEUS, value: VictoriaMetrics }]
           authentik:
             gnetId: 14837
             revision: 2
-            datasource: [{name: DS_PROMETHEUS, value: VictoriaMetrics}]
+            datasource: [{ name: DS_PROMETHEUS, value: VictoriaMetrics }]
           openbao:
             gnetId: 23725
             revision: 1
-            datasource: [{name: DS_PROMXY, value: VictoriaMetrics}]
+            datasource: [{ name: DS_PROMXY, value: VictoriaMetrics }]
           # smartmon (grafana.com 10530, patched) is in dashboards/smartmon.yml.
 
       grafana.ini:
@@ -499,6 +499,7 @@ spec:
           signout_redirect_url: https://auth.joshgordon.app/application/o/grafana/end-session/
         auth.generic_oauth:
           enabled: true
+          auto_login: true
           name: Authentik
           client_id: $__file{/vault/secrets/oidc_client_id}
           client_secret: $__file{/vault/secrets/oidc_client_secret}
