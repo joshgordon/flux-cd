@@ -1,0 +1,16 @@
+---
+# coredns_hosts_entries shows how much of the list is loaded (it counts names
+# and reverse entries, so expect about twice the number of names).
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: gordonclan-dns
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [gordonclan-dns]
+  selector:
+    matchLabels:
+      app: gordonclan-dns
+  podMetricsEndpoints:
+    - port: metrics

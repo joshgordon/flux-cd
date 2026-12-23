@@ -1,0 +1,201 @@
+---
+# Internal view of gordonclan.net for this side of the VPN.
+#
+# Dad manages the records on his own router (jadestone, 192.168.0.1) in the
+# UniFi UI. The sync container copies them every 15 minutes, and CoreDNS
+# answers from that copy, sending every other gordonclan.net name to public
+# DNS. If the VPN is down, the last copy keeps being served.
+#
+# Why not just forward to jadestone: UniFi drops DNS queries that arrive over
+# a site-to-site VPN (seen Dec 2026). Its API works fine over the same VPN.
+#
+# MazeDNS forwards gordonclan.net and 0.168.192.in-addr.arpa here.
+#
+# OpenBao: secret/external-secrets/gordonclan-dns
+#   unifi_api_key - UniFi Network API key from jadestone
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gordonclan-dns
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: gordonclan-dns
+  namespace: gordonclan-dns
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: openbao
+  target:
+    name: gordonclan-dns
+  data:
+    - secretKey: unifi_api_key
+      remoteRef:
+        key: external-secrets/gordonclan-dns
+        property: unifi_api_key
+---
+# A StatefulSet so each replica has its own copy of the list on local disk:
+# no shared storage, and no dependency on Longhorn.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: gordonclan-dns
+  namespace: gordonclan-dns
+  labels:
+    app: gordonclan-dns
+spec:
+  replicas: 2
+  serviceName: gordonclan-dns
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app: gordonclan-dns
+  template:
+    metadata:
+      labels:
+        app: gordonclan-dns
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: gordonclan-dns
+      containers:
+        - name: coredns
+          image: docker.io/coredns/coredns:1.15.0
+          args: ["-conf", "/etc/coredns/Corefile"]
+          ports:
+            - name: dns
+              containerPort: 5353
+              protocol: UDP
+            - name: dns-tcp
+              containerPort: 5353
+              protocol: TCP
+            - name: metrics
+              containerPort: 9153
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8181
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              add: ["NET_BIND_SERVICE"]
+              drop: ["ALL"]
+          volumeMounts:
+            - name: corefile
+              mountPath: /etc/coredns
+              readOnly: true
+            - name: data
+              mountPath: /data
+              readOnly: true
+        # Separate from CoreDNS on purpose: if this can't start or can't reach
+        # PyPI or jadestone, DNS still comes up with the last good list.
+        - name: sync
+          image: docker.io/library/python:3.13-slim
+          command: ["python3", "/config/sync.py"]
+          env:
+            - name: HOME
+              value: /tmp
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: sync
+              mountPath: /config
+              readOnly: true
+            - name: secret
+              mountPath: /secret
+              readOnly: true
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: corefile
+          configMap:
+            name: gordonclan-dns-coredns
+        - name: sync
+          configMap:
+            name: gordonclan-dns-sync
+        - name: secret
+          secret:
+            secretName: gordonclan-dns
+        - name: tmp
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gordonclan-dns
+  namespace: gordonclan-dns
+  labels:
+    app: gordonclan-dns
+spec:
+  type: ClusterIP
+  selector:
+    app: gordonclan-dns
+  ports:
+    - name: dns
+      port: 53
+      protocol: UDP
+      targetPort: dns
+    - name: dns-tcp
+      port: 53
+      protocol: TCP
+      targetPort: dns-tcp
+---
+# Keep one answering while kured drains nodes.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gordonclan-dns
+  namespace: gordonclan-dns
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: gordonclan-dns

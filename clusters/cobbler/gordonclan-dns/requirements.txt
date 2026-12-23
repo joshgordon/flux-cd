@@ -1,0 +1,3 @@
+octodns==1.22.0
+octodns-etchosts==1.1.0
+octodns-unifi==1.2.1

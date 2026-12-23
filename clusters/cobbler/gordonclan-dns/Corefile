@@ -1,0 +1,15 @@
+# Names in the synced hosts file win; everything else in gordonclan.net
+# (website, mail) comes from public DNS.
+gordonclan.net:5353 0.168.192.in-addr.arpa:5353 {
+    errors
+    health :8080
+    ready :8181
+    prometheus :9153
+
+    cache 300
+    hosts /data/gordonclan.net.hosts {
+        ttl 300
+        fallthrough
+    }
+    forward . 1.1.1.1 9.9.9.9
+}

@@ -1,0 +1,71 @@
+---
+# What the pod dials out to:
+#   - cluster DNS, only to look up PyPI
+#   - jadestone's UniFi API (sync)
+#   - PyPI, to install octoDNS on first start or after a version bump (sync)
+#   - public DNS, for gordonclan.net names jadestone doesn't override (CoreDNS)
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: gordonclan-dns
+  namespace: gordonclan-dns
+spec:
+  endpointSelector:
+    matchLabels:
+      app: gordonclan-dns
+  ingress:
+    # DNS from anything in the cluster, host-network pods included.
+    - fromEntities:
+        - cluster
+      toPorts:
+        - ports:
+            - port: "5353"
+              protocol: UDP
+            - port: "5353"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+            app.kubernetes.io/name: vmagent
+            app.kubernetes.io/instance: vm
+      toPorts:
+        - ports:
+            - port: "9153"
+              protocol: TCP
+  egress:
+    # Through Cilium's DNS proxy so the toFQDNs rule below can learn IPs.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toCIDR:
+        - 192.168.0.1/32
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    - toFQDNs:
+        - matchName: pypi.org
+        - matchName: files.pythonhosted.org
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    - toCIDR:
+        - 1.1.1.1/32
+        - 9.9.9.9/32
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP

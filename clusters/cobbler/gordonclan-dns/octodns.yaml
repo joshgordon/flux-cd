@@ -1,0 +1,22 @@
+# Reads both places a name can be set in the UniFi UI on jadestone (Dad's
+# router) and writes them as a hosts file. Never writes to jadestone.
+providers:
+  # Policy Table > DNS
+  dad-records:
+    class: octodns_unifi.UnifiProvider
+    host: 192.168.0.1
+    api_key: env/UNIFI_API_KEY
+    verify_ssl: false # self-signed
+  # Client device > Settings > Local DNS Record
+  dad-devices:
+    class: unifi_device_names.UnifiDeviceNames
+    host: 192.168.0.1
+    api_key: env/UNIFI_API_KEY
+    verify_ssl: false
+  coredns:
+    class: octodns_etchosts.EtcHostsProvider
+    directory: env/STAGING_DIR
+zones:
+  gordonclan.net.:
+    sources: [dad-records, dad-devices]
+    targets: [coredns]
