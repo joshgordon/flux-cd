@@ -1,0 +1,61 @@
+# Service account for the upgrade Jobs (k8s-node-upgrade in the node image).
+# On control plane nodes, kubeadm and etcd steps use the host's admin.conf;
+# this covers what the Jobs do through the API themselves: drain, Kured's
+# lock, reading the cluster version, waiting on Plans, the API server load
+# balancer and Cilium.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: k8s-node-upgrade
+  namespace: system-upgrade
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: k8s-node-upgrade
+rules:
+  # kubectl drain
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/eviction"]
+    verbs: ["create"]
+  - apiGroups: ["apps"]
+    resources: ["daemonsets"]
+    verbs: ["get", "list"]
+  # Kured's lock is an annotation on its DaemonSet
+  - apiGroups: ["apps"]
+    resources: ["daemonsets"]
+    resourceNames: ["kured"]
+    verbs: ["patch"]
+  # The cluster version, as recorded by kubeadm
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["kubeadm-config"]
+    verbs: ["get"]
+  # Whether an API server is back behind kube-apiserver-lb
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["list"]
+  # Workers wait for the control plane Plan
+  - apiGroups: ["upgrade.cattle.io"]
+    resources: ["plans"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: k8s-node-upgrade
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: k8s-node-upgrade
+subjects:
+  - kind: ServiceAccount
+    name: k8s-node-upgrade
+    namespace: system-upgrade

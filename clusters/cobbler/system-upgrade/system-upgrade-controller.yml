@@ -1,0 +1,42 @@
+# system-upgrade-controller (SUC): runs node upgrade Jobs from Plans.
+# https://github.com/rancher/system-upgrade-controller
+#
+# Installed from the upstream repo's kustomization (namespace system-upgrade,
+# controller Deployment, its RBAC). The controller creates its own CRDs on
+# startup, so the Plans live in a separate Kustomization that waits for this
+# one (plans-sync.yml).
+#
+# Bump the git tag and the image tag together.
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: system-upgrade-controller
+  namespace: flux-system
+spec:
+  interval: 1h0m0s
+  ref:
+    tag: v0.21.1
+  url: https://github.com/rancher/system-upgrade-controller
+  ignore: |
+    /*
+    !/kustomization.yaml
+    !/manifests/
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: system-upgrade-controller
+  namespace: flux-system
+spec:
+  interval: 10m0s
+  path: ./
+  prune: true
+  wait: true
+  timeout: 5m0s
+  sourceRef:
+    kind: GitRepository
+    name: system-upgrade-controller
+  images:
+    - name: rancher/system-upgrade-controller
+      newTag: v0.21.1
