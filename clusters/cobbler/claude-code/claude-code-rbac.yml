@@ -1,0 +1,75 @@
+---
+# Read-only access for the Claude Code pod.
+#
+# `view` (built in) covers namespaced resources in every namespace: pods,
+# pods/log, events, deployments, configmaps, services and so on. It does
+# NOT include Secrets, pods/exec, port-forward or ServiceAccount tokens.
+# ConfigMaps are readable, so keep secrets out of them (they already are:
+# everything sensitive comes from OpenBao via ExternalSecrets).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: claude-code
+  namespace: claude-code
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: claude-code-view
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - kind: ServiceAccount
+    name: claude-code
+    namespace: claude-code
+---
+# What `view` leaves out that an investigation usually needs: nodes and
+# other cluster-scoped objects, metrics, and the CRDs that run this cluster
+# (unless they aggregate into `view` already, in which case this is a
+# no-op for them). Read verbs only. Drop this ClusterRole and its binding
+# if you want plain `view`.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: claude-code-read-extra
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "persistentvolumes", "namespaces"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses", "csinodes", "volumeattachments"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["nodes", "pods"]
+    verbs: ["get", "list"]
+  - apiGroups:
+      - source.toolkit.fluxcd.io
+      - kustomize.toolkit.fluxcd.io
+      - helm.toolkit.fluxcd.io
+      - notification.toolkit.fluxcd.io
+      - cilium.io
+      - longhorn.io
+      - postgresql.cnpg.io
+      - cert-manager.io
+      - gateway.networking.k8s.io
+      - external-secrets.io
+    resources: ["*"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: claude-code-read-extra
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: claude-code-read-extra
+subjects:
+  - kind: ServiceAccount
+    name: claude-code
+    namespace: claude-code
