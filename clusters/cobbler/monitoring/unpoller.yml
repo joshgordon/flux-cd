@@ -98,7 +98,7 @@ spec:
         runAsGroup: 65534
       containers:
         - name: unpoller
-          image: ghcr.io/unpoller/unpoller:v3.5.0
+          image: ghcr.io/unpoller/unpoller:v5.14.0
           args:
             - --config
             - /vault/secrets/up.conf
