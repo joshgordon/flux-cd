@@ -218,6 +218,23 @@ spec:
               source_labels: [__name__]
               regex: (prober_probe_duration_seconds_bucket|container_tasks_state|container_memory_failures_total)
 
+    # Label node-exporter series with the node's name instead of the
+    # discovered IP:9100, so Node* alerts and dashboards say which node.
+    # Setting endpoints replaces the chart's list, so its mountpoint drop
+    # is repeated here.
+    prometheus-node-exporter:
+      vmScrape:
+        spec:
+          endpoints:
+            - port: metrics
+              relabelConfigs:
+                - source_labels: [__meta_kubernetes_pod_node_name]
+                  target_label: instance
+              metricRelabelConfigs:
+                - action: drop
+                  source_labels: [mountpoint]
+                  regex: "/var/lib/kubelet/pods.+"
+
     # --- Alerting -------------------------------------------------------------
     alertmanager:
       spec:
