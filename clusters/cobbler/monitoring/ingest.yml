@@ -108,6 +108,33 @@ spec:
           annotations:
             summary: "{{ $labels.host }} is running hot."
             description: "{{ $labels.host }} {{ $labels.chip }}/{{ $labels.sensor }} has been at {{ $value | printf \"%.0f\" }}°C for 15 minutes, within 5°C of its critical limit. Check its fan and airflow."
+        # Disk space on pushed hosts. The chart's NodeFilesystem* rules only
+        # select job="node-exporter" (the cluster's own nodes), so hosts
+        # pushing as integrations/unix had no disk alerts at all. Read-only
+        # mounts (the HA OS erofs image always reads 0% free) are skipped.
+        - alert: HostDiskFillingUp
+          expr: |
+            100 * node_filesystem_avail_bytes{job="integrations/unix",fstype!~"tmpfs|ramfs|squashfs|overlay|devtmpfs|efivarfs|erofs"}
+              / node_filesystem_size_bytes < 15
+            and predict_linear(node_filesystem_avail_bytes{job="integrations/unix"}[6h], 24*3600) < 0
+            and node_filesystem_readonly == 0
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.host }}: {{ $labels.mountpoint }} will fill within a day."
+            description: "{{ $labels.mountpoint }} ({{ $labels.device }}) on {{ $labels.host }} has {{ $value | printf \"%.1f\" }}% free and, at the last 6 hours' rate, fills within 24 hours."
+        - alert: HostDiskAlmostFull
+          expr: |
+            100 * node_filesystem_avail_bytes{job="integrations/unix",fstype!~"tmpfs|ramfs|squashfs|overlay|devtmpfs|efivarfs|erofs"}
+              / node_filesystem_size_bytes < 5
+            and node_filesystem_readonly == 0
+          for: 30m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.host }}: {{ $labels.mountpoint }} is almost full."
+            description: "{{ $labels.mountpoint }} ({{ $labels.device }}) on {{ $labels.host }} has only {{ $value | printf \"%.1f\" }}% free. Services writing to it will start failing."
         # ECC memory errors, from the kernel's EDAC counters. Only hosts
         # with ECC RAM and an EDAC driver export these (today just the
         # R730xd). A corrected error was fixed in flight, but they cluster
