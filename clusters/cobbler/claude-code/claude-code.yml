@@ -52,6 +52,9 @@ spec:
         app: claude-code
     spec:
       serviceAccountName: claude-code
+      # Remote Control lists the computer under its hostname; without this
+      # it would be the pod's random name and change on every rollout.
+      hostname: cobbler
       # kubectl in the pod uses this token (in-cluster config).
       automountServiceAccountToken: true
       enableServiceLinks: false
@@ -71,7 +74,19 @@ spec:
           # Passed on to `claude remote-control`. --spawn is set so it never
           # stops to ask for a spawn mode; --capacity caps concurrent
           # sessions (default 32) to fit the memory limit.
-          args: ["--name", "cobbler", "--spawn", "same-dir", "--capacity", "4"]
+          args:
+            - --name
+            - cobbler
+            - --spawn
+            - same-dir
+            - --capacity
+            - "4"
+            # Temporary, while getting Remote Control to show up: debug log on
+            # the PVC. Read it with
+            #   kubectl -n claude-code exec deploy/claude-code -- tail -f /home/node/.claude/rc-debug.log
+            # Drop these two lines once it works; the file grows.
+            - --debug
+            - --debug-file=/home/node/.claude/rc-debug.log
           # A real terminal: the server's status screen draws on it, and
           # `kubectl attach -it` can answer a prompt if one ever appears.
           stdin: true
