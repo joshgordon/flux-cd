@@ -34,7 +34,7 @@ Every YAML file under that path is applied, unless a folder has its own
 | Databases | CloudNativePG (shared cluster + per-app clusters) |
 | Security | CrowdSec + Envoy ext_authz bouncer, Kyverno, Authentik (SSO/LDAP), NetworkPolicies per app |
 | Observability | Gatus (status checks), Grafana Alloy → Grafana Cloud, unifi-poller |
-| Apps | NetBird, MeshCentral, Miniflux, mindwtr |
+| Apps | NetBird, MeshCentral, Miniflux, mindwtr, Claude Code (Remote Control, read-only cluster access) |
 | Legacy | `legacy-nginx`: a Service with no selector plus a hand-written EndpointSlice, so the gateway can reach the old nginx host outside the cluster (Home Assistant, Immich, Plex) |
 | IaC | tofu-controller |
 

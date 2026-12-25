@@ -1,0 +1,124 @@
+---
+# Claude Code in Remote Control server mode, so sessions can be started on
+# it from claude.ai/code or the Claude app ("cobbler" in the environment
+# picker). It reads the cluster through the claude-code ServiceAccount
+# (read-only, no Secrets; see claude-code-rbac.yml), and can reach only
+# DNS, the API server and Anthropic (claude-code-netpol.yml).
+#
+# One-time setup after the first rollout: sign in and trust the working
+# folder from a shell in the pod (README.md in this folder). The sign-in
+# lives on the PVC, so it survives restarts and image upgrades.
+#
+# It goes down with the cluster, so it is not break-glass access.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: claude-code
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: claude-code-home
+  namespace: claude-code
+spec:
+  accessModes: ["ReadWriteOnce"]
+  # Longhorn rather than local-path, so the pod isn't tied to one node.
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: claude-code
+  namespace: claude-code
+  labels:
+    app: claude-code
+spec:
+  replicas: 1
+  # RWO volume: the old pod has to let go before the new one starts.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: claude-code
+  template:
+    metadata:
+      labels:
+        app: claude-code
+    spec:
+      serviceAccountName: claude-code
+      # kubectl in the pod uses this token (in-cluster config).
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: claude
+          # Built by github.com/joshgordon/claude-code-pod. Its entrypoint
+          # waits for the one-time sign-in, then runs `claude remote-control`.
+          image: ghcr.io/joshgordon/claude-code-pod:2.1.358
+          # Passed on to `claude remote-control`. --spawn is set so it never
+          # stops to ask for a spawn mode; --capacity caps concurrent
+          # sessions (default 32) to fit the memory limit.
+          args: ["--name", "cobbler", "--spawn", "same-dir", "--capacity", "4"]
+          # A real terminal: the server's status screen draws on it, and
+          # `kubectl attach -it` can answer a prompt if one ever appears.
+          stdin: true
+          tty: true
+          workingDir: /home/node
+          env:
+            - name: HOME
+              value: /home/node
+            - name: TERM
+              value: xterm-256color
+            - name: CLAUDE_POD_WORKDIR
+              value: /home/node/workspace
+            # Updates come from a new image, not from Claude Code itself.
+            - name: DISABLE_UPDATES
+              value: "1"
+            - name: DISABLE_ERROR_REPORTING
+              value: "1"
+            # Don't pull in the claude.ai connectors (Gmail, Slack, ...)
+            # from the account. Also keeps mcp-proxy.anthropic.com out of
+            # the egress policy.
+            - name: ENABLE_CLAUDEAI_MCP_SERVERS
+              value: "false"
+            # Not set on purpose: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
+            # and CLAUDE_CODE_DISABLE_FEATURE_FLAGS turn Remote Control off.
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 3Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            # ~/.claude (sign-in, sessions), ~/.claude.json (folder trust),
+            # ~/.kube/cache and the workspace all live here.
+            - name: home
+              mountPath: /home/node
+            - name: tmp
+              mountPath: /tmp
+      terminationGracePeriodSeconds: 30
+      volumes:
+        - name: home
+          persistentVolumeClaim:
+            claimName: claude-code-home
+        - name: tmp
+          emptyDir:
+            sizeLimit: 2Gi

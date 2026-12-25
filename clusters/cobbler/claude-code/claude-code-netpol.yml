@@ -1,0 +1,72 @@
+---
+# Network fence for the Claude Code pod. Sessions there can run any command,
+# so this (with RBAC) is what limits them.
+#
+# Egress, allowed and nothing else (no LAN, no nodes, no other pods, no
+# general internet):
+#   - cluster DNS, through Cilium's DNS proxy so toFQDNs can learn IPs
+#   - the API server, for kubectl
+#   - Anthropic, over HTTPS:
+#       api.anthropic.com    model requests, Remote Control registration
+#                            and polling, feature flags
+#       claude.ai            claude.ai account auth
+#       platform.claude.com  OAuth token exchange and refresh
+#
+# Deliberately left out (add a toFQDNs entry if you want one):
+#   - downloads.claude.ai: updates come from the image instead
+#   - mcp-proxy.anthropic.com: claude.ai connectors are off in the pod
+#   - http-intake.logs.us5.datadoghq.com: Claude Code's operational
+#     telemetry; these posts just fail
+#   - github.com, registry.npmjs.org: no plugin installs or git clones
+#   - the rest of the internet: Claude's WebFetch tool won't reach pages
+#     from here (WebSearch runs on Anthropic's side and still works)
+#
+# Ingress: none. Remote Control dials out; nothing connects in.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: claude-code
+  namespace: claude-code
+spec:
+  endpointSelector:
+    matchLabels:
+      app: claude-code
+  # An ingress section whose only rule matches nothing: default deny.
+  ingress:
+    - {}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+          rules:
+            dns:
+              - matchPattern: "*"
+
+    # kubernetes.default (10.96.0.1:443) is translated to the apiservers on
+    # 10.3.14.6-8:6443 before policy, so the port is 6443. remote-node is
+    # listed too in case Cilium labels them that way (as seen with the CNPG
+    # status proxy in the other direction). Only the apiservers listen on
+    # 6443 on those nodes.
+    - toEntities:
+        - kube-apiserver
+        - remote-node
+      toPorts:
+        - ports:
+            - port: "6443"
+              protocol: TCP
+
+    - toFQDNs:
+        - matchName: api.anthropic.com
+        - matchName: claude.ai
+        - matchName: platform.claude.com
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
