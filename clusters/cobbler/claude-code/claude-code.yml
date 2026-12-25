@@ -87,10 +87,11 @@ spec:
             # Drop these two lines once it works; the file grows.
             - --debug
             - --debug-file=/home/node/.claude/rc-debug.log
-          # A real terminal: the server's status screen draws on it, and
-          # `kubectl attach -it` can answer a prompt if one ever appears.
-          stdin: true
-          tty: true
+          # No terminal on purpose. With tty: true the server sat after its
+          # start-up banner until someone attached and pressed a key (Dec
+          # 25), probably because nothing had told it the terminal's size.
+          # Without one it can't wait on a keypress; the sign-in and folder
+          # trust it needs are already saved on the PVC.
           workingDir: /home/node
           env:
             - name: HOME

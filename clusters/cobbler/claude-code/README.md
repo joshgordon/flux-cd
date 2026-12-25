@@ -36,9 +36,13 @@ Within a few seconds `kubectl -n claude-code logs deploy/claude-code` shows
 `starting: claude remote-control ...`. Trust has to be for `~/workspace`,
 not `~`: Claude Code never saves trust for the home directory.
 
-If the server ever stops at a question anyway (`Trust ...? [y/N]`), answer
-it with `kubectl -n claude-code attach -it deploy/claude-code`. Leave by
-closing that terminal: Ctrl-C there stops the server and the pod restarts.
+The container has no terminal, so the server never waits on a keypress.
+If it exits instead (for example `Workspace not trusted`), repeat the
+`claude` step above in `~/workspace` and accept the trust prompt.
+
+To check that it comes back on its own, run
+`kubectl -n claude-code rollout restart deploy/claude-code` and watch the
+computer reappear in claude.ai/code without attaching.
 
 ## Test
 
