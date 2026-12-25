@@ -81,12 +81,6 @@ spec:
             - same-dir
             - --capacity
             - "4"
-            # Temporary, while getting Remote Control to show up: debug log on
-            # the PVC. Read it with
-            #   kubectl -n claude-code exec deploy/claude-code -- tail -f /home/node/.claude/rc-debug.log
-            # Drop these two lines once it works; the file grows.
-            - --debug
-            - --debug-file=/home/node/.claude/rc-debug.log
           # No terminal on purpose. With tty: true the server sat after its
           # start-up banner until someone attached and pressed a key (Dec
           # 25), probably because nothing had told it the terminal's size.
