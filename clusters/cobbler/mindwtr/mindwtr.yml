@@ -39,7 +39,7 @@ spec:
         ingress.joshgordon.net/gateway: "true"
     spec:
       containers:
-      - image: ghcr.io/dongdongbh/mindwtr-cloud:1.4.0
+      - image: ghcr.io/dongdongbh/mindwtr-cloud:1.4.1
         name: mindwtr-cloud
         envFrom:
           - secretRef:
