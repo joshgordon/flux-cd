@@ -4,7 +4,8 @@
 #
 # Egress, allowed and nothing else (no LAN, no nodes, no other pods, no
 # general internet):
-#   - metrics queries to vmsingle, a few read-only GET paths
+#   - metrics queries to vmsingle and log queries to vlsingle, a few
+#     read-only GET paths on each
 #   - cluster DNS, through Cilium's DNS proxy so toFQDNs can learn IPs
 #   - the API server, for kubectl
 #   - Anthropic, over HTTPS:
@@ -90,3 +91,23 @@ spec:
                 path: '/api/v1/(query|query_range|series|labels)(\?.*)?'
               - method: GET
                 path: '/api/v1/label/[^/?]+/values(\?.*)?'
+
+    # Read-only log queries. Same idea: vlsingle has no authentication, and this
+    # port also accepts log ingestion and deletes. Live tailing
+    # (/select/logsql/tail) is left out. Two patterns because Envoy rejects
+    # regexes that compile too large.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+            k8s:app.kubernetes.io/name: vlsingle
+            k8s:app.kubernetes.io/instance: vm
+      toPorts:
+        - ports:
+            - port: "9428"
+              protocol: TCP
+          rules:
+            http:
+              - method: GET
+                path: '/select/logsql/(query|hits|facets|stats_query|stats_query_range)(\?.*)?'
+              - method: GET
+                path: '/select/logsql/(streams|stream_ids|(stream_)?field_(names|values))(\?.*)?'
