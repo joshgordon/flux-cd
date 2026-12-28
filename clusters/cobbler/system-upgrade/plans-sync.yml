@@ -1,0 +1,28 @@
+# Applies plans/ once the controller (and so its CRDs) is up.
+#
+# To upgrade Kubernetes to the next minor, change K8S_NODE_VERSION to the next
+# node image tag (k8s-1.36 -> k8s-1.37). That's the version of both Plans:
+# control plane nodes go first, one at a time, then workers, one at a time.
+# Patch releases don't need a change here; see the image repo's README.
+#
+# Merge order: the tag must exist (built by the image repo's CI) and carry
+# /usr/libexec/k8s-node-upgrade before this points at it, or each Plan cordons
+# a node and then can't pull its image.
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: system-upgrade-plans
+  namespace: flux-system
+spec:
+  interval: 10m0s
+  path: ./clusters/cobbler/system-upgrade/plans
+  prune: true
+  dependsOn:
+    - name: system-upgrade-controller
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  postBuild:
+    substitute:
+      K8S_NODE_VERSION: "k8s-1.36"
