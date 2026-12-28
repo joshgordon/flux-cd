@@ -4,6 +4,7 @@
 #
 # Egress, allowed and nothing else (no LAN, no nodes, no other pods, no
 # general internet):
+#   - metrics queries to vmsingle, a few read-only GET paths
 #   - cluster DNS, through Cilium's DNS proxy so toFQDNs can learn IPs
 #   - the API server, for kubectl
 #   - Anthropic, over HTTPS:
@@ -70,3 +71,22 @@ spec:
         - ports:
             - port: "443"
               protocol: TCP
+
+    # Read-only metrics queries. vmsingle has no authentication, and this port also
+    # accepts writes and deletes, so allow only these GET requests.
+    # Cilium matches the path including the query string, hence (\?.*)?
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+            k8s:app.kubernetes.io/name: vmsingle
+            k8s:app.kubernetes.io/instance: vm
+      toPorts:
+        - ports:
+            - port: "8428"
+              protocol: TCP
+          rules:
+            http:
+              - method: GET
+                path: '/api/v1/(query|query_range|series|labels)(\?.*)?'
+              - method: GET
+                path: '/api/v1/label/[^/?]+/values(\?.*)?'
