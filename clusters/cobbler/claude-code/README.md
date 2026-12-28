@@ -12,8 +12,10 @@ environment picker). First step toward having it look into alerts.
   and the Flux, Cilium, Longhorn, CNPG, cert-manager, Gateway API and ESO
   objects.
 - `claude-code-netpol.yml`: no ingress; egress only to cluster DNS, the
-  apiserver on 6443, and `api.anthropic.com`, `claude.ai`,
-  `platform.claude.com` on 443. No LAN, no other pods, no general internet.
+  apiserver on 6443, `api.anthropic.com`, `claude.ai`,
+  `platform.claude.com` on 443, and read-only queries (a few GET paths)
+  to vmsingle on 8428 (metrics) and vlsingle on 9428 (logs). No LAN, no
+  other pods, no general internet.
 
 It goes down with the cluster, so it is not break-glass access.
 
@@ -76,7 +78,5 @@ from the phone or browser. Add `--permission-mode` to `args` to change it.
 
 ## Later: alerts
 
-Investigating alerts will need read access to metrics and logs: an egress
-rule to the query services in `monitoring` and matching ingress there.
-The alert hook itself (Alertmanager webhook to a headless `claude -p` run)
-is a separate piece.
+Metrics and logs can be queried already. The alert hook (Alertmanager
+webhook to a headless `claude -p` run) is a separate piece.
