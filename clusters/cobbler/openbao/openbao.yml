@@ -17,7 +17,7 @@ spec:
   chart:
     spec:
       chart: openbao
-      version: "0.30.9" # OpenBao v2.7.4. Renovate bumps this.
+      version: "0.30.9" # <-- Renovate bumps this
       reconcileStrategy: ChartVersion
       sourceRef:
         kind: HelmRepository
