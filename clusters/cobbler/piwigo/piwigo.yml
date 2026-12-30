@@ -45,32 +45,47 @@ spec:
           - name: ndots
             value: "1"
       initContainers:
-        # Installs the OpenID Connect plugin (oidc-plugin/) into plugins/ on
-        # the volume, replacing any older copy. Piwigo's own init leaves
-        # plugins/ alone when it copies or upgrades its code. Activating the
-        # plugin and its settings live in Piwigo's database, not here.
+        # Installs the OpenID Connect login plugin (PiwigoOpenIdConnectNext,
+        # pinned release + checksum) into plugins/ on the volume. Downloads
+        # only when the installed version differs from PLUGIN_VERSION, so
+        # normal restarts need no network. Activating the plugin and its
+        # settings live in Piwigo's database, not here. To update: bump both
+        # env values (sha256 of the release's OpenIdConnect.zip).
         - name: install-oidc-plugin
-          image: docker.io/library/busybox:1.38-glibc
+          image: docker.io/curlimages/curl:8.11.1
+          securityContext:
+            runAsUser: 0 # chown to PIWIGO_UID
+          env:
+            - name: PLUGIN_VERSION
+              value: "2.2.0"
+            - name: PLUGIN_SHA256
+              value: 09300d6d7039ec009e9b79cf3d4aea6ffc5703e672d76b61e3800034263ba868
           command:
             - sh
             - -euc
             - |
               dst=/data/plugins/OpenIdConnect
-              rm -rf "$dst.new"
-              mkdir -p "$dst.new/template"
-              cp -L /plugin/*.php /plugin/composer.json /plugin/composer.lock /plugin/LICENSE "$dst.new/"
-              cp -L /plugin/config.tpl "$dst.new/template/"
-              tar -xzf /plugin/vendor.tar.gz -C "$dst.new"
-              chown -R 1000:1000 "$dst.new"
+              new=/data/plugins/.OpenIdConnect.new
+              if grep -q "^Version: $PLUGIN_VERSION" "$dst/main.inc.php" 2>/dev/null; then
+                echo "OpenIdConnect $PLUGIN_VERSION already installed"
+                exit 0
+              fi
+              curl -fsSL --retry 3 -o /tmp/plugin.zip \
+                "https://github.com/ProximApp/PiwigoOpenIdConnectNext/releases/download/v$PLUGIN_VERSION/OpenIdConnect.zip"
+              echo "$PLUGIN_SHA256  /tmp/plugin.zip" | sha256sum -c -
+              rm -rf "$new"
+              mkdir -p "$new"
+              unzip -q /tmp/plugin.zip -d "$new"
+              # conf.php (local overrides) isn't in the package: keep it across updates
+              if [ -f "$dst/conf.php" ]; then cp -p "$dst/conf.php" "$new/OpenIdConnect/"; fi
+              chown -R 1000:1000 "$new"
               rm -rf "$dst"
-              mv "$dst.new" "$dst"
-              echo "installed $(grep -m1 '^Version:' "$dst/main.inc.php")"
+              mv "$new/OpenIdConnect" "$dst"
+              rmdir "$new"
+              echo "installed OpenIdConnect $PLUGIN_VERSION"
           volumeMounts:
             - name: data
               mountPath: /data
-            - name: oidc-plugin
-              mountPath: /plugin
-              readOnly: true
           resources:
             requests:
               cpu: 10m
@@ -135,9 +150,6 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: piwigo-data-longhorn
-        - name: oidc-plugin
-          configMap:
-            name: piwigo-oidc-plugin
         - name: galleries
           persistentVolumeClaim:
             claimName: piwigo-galleries

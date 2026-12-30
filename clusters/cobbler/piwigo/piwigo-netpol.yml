@@ -11,6 +11,9 @@
 #   - Authentik (auth.joshgordon.app) for OIDC login: discovery, token,
 #     userinfo and JWKS calls are made server-side by the OpenID Connect
 #     plugin. Resolved via split-horizon DNS to the external gateway.
+#   - GitHub release downloads, for the install-oidc-plugin init container
+#     (same pod, so this policy applies to it) when the pinned plugin
+#     version changes. github.com redirects to release-assets.
 #
 # Not allowed yet: outgoing mail (the image's postfix only delivers locally,
 # so password-reset and notification mails go nowhere). See README.md.
@@ -55,6 +58,16 @@ spec:
             - port: "443"
               protocol: TCP
             - port: "80"
+              protocol: TCP
+
+    # The OpenID Connect plugin's release zip (init container).
+    - toFQDNs:
+        - matchName: github.com
+        - matchName: release-assets.githubusercontent.com
+        - matchName: objects.githubusercontent.com
+      toPorts:
+        - ports:
+            - port: "443"
               protocol: TCP
 
     # OIDC via the external gateway, the same block as miniflux-egress.

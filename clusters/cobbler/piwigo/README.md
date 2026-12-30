@@ -8,12 +8,11 @@ A family-facing photo gallery to try out next to Immich. Internal only:
 | `namespace.yml` | `piwigo` namespace, allowed on the internal gateway |
 | `piwigo-secrets.yml` | `ExternalSecret` for the MariaDB passwords (from OpenBao) |
 | `mariadb.yml` | MariaDB 12.3 StatefulSet + Service, 2Gi Longhorn volume |
-| `piwigo.yml` | Piwigo 16.5.0 (official image) Deployment, 20Gi Longhorn volume, Service, HTTPRoute |
-| `piwigo-netpol.yml` | Cilium policies: Piwigo egress (DNS, MariaDB, piwigo.org, Authentik); MariaDB reachable only from Piwigo |
+| `piwigo.yml` | Piwigo 16.5.0 (official image) Deployment (with an init container that installs the OIDC plugin), 20Gi Longhorn volume, Service, HTTPRoute |
+| `piwigo-netpol.yml` | Cilium policies: Piwigo egress (DNS, MariaDB, piwigo.org, Authentik, GitHub release downloads); MariaDB reachable only from Piwigo |
 | `galleries-nfs.yml` | Static NFS PV + PVC for the NAS photo folder, mounted read-only at `galleries/` |
 | `init-script/init-script.sh` | The image's startup script, patched to leave `galleries/` alone |
-| `kustomization.yaml` | Lists the above and builds the `piwigo-oidc-plugin` and `piwigo-init-script` ConfigMaps |
-| `oidc-plugin/` | Patched OpenID Connect plugin (Authentik login + group sync), installed by an init container |
+| `kustomization.yaml` | Lists the above and builds the `piwigo-init-script` ConfigMap |
 
 ## Before merging
 
@@ -120,101 +119,96 @@ carries IPTC-IIM Keywords and not only XMP. Check one export with
 
 ## Login via Authentik, with group sync
 
-`oidc-plugin/` holds a patched copy of the community OpenID Connect plugin
-(jasperweyne/PiwigoOpenIdConnect 1.0.4, last upstream change 2021). The
-patched 1.1.0 adds **group sync**: at each login and token refresh it sets the
-user's Piwigo groups from Authentik's `groups` claim, so album permissions
-follow Authentik group membership. It also fixes what broke on Piwigo 16 /
-PHP 8.4. What changed: `oidc-plugin/README.md`.
+Plugin: [PiwigoOpenIdConnectNext](https://github.com/ProximApp/PiwigoOpenIdConnectNext)
+2.2.0, a maintained fork of jasperweyne/PiwigoOpenIdConnect (README says
+tested with Piwigo 16.5 on PHP 8.4; also in Piwigo's extension library,
+eid 1049). It has groups management built in.
 
-How it gets installed: the `install-oidc-plugin` init container copies the
-files from the `piwigo-oidc-plugin` ConfigMap (built by `kustomization.yaml`
-from `oidc-plugin/`) into `plugins/OpenIdConnect` on the volume at every pod
-start. `vendor.tar.gz` is the plugin's `composer install --no-dev` output,
-kept as a tarball so the ConfigMap stays under 1 MiB.
+How it gets installed: the `install-oidc-plugin` init container downloads the
+pinned release zip from GitHub, checks its sha256, and unpacks it to
+`plugins/OpenIdConnect` on the volume, keeping a `conf.php` if there is one.
+It downloads only when the installed version differs from `PLUGIN_VERSION`,
+so normal restarts need no network. If the download or checksum fails, the
+init container fails and the pod waits (the old plugin is left in place).
+To update, bump `PLUGIN_VERSION` and `PLUGIN_SHA256` in `piwigo.yml`
+(`curl -sL <release zip> | sha256sum`). Don't also update it from Piwigo's
+plugin manager, or the two will fight.
+
 `piwigo-netpol.yml` lets Piwigo reach `auth.joshgordon.app` (same block as
-miniflux).
+miniflux) and GitHub's release download hosts.
 
-### Group sync rules
+### How its group sync behaves (checked in its 2.2.0 source)
 
-- Only groups whose names start with `piwigo-` (case-insensitive) are
-  managed. A user is added to the ones in their claim and removed from the
-  other `piwigo-` groups. Groups without the prefix, made by hand in Piwigo,
-  are never touched. Piwigo group name = Authentik group name, prefix included.
-- A `piwigo-` group that doesn't exist in Piwigo yet is created at the first
-  login of someone in it. To set album permissions before anyone logs in,
-  create the group in Piwigo by hand with the same name.
-- If the claim is missing (e.g. the scope mapping isn't attached), nothing
-  changes. An empty list removes all `piwigo-` groups.
-- Optional "Admin group": its members get Piwigo `admin` at login; admins
-  outside it go back to `normal`. Webmasters are never changed. Off by default.
-- Changes in Authentik show up at the next login, or at the next token refresh
-  if the `offline_access` scope is requested (Authentik issues refresh tokens
-  only then). A disabled Authentik user is logged out at the next refresh.
+With *Enable groups management* on, at each **login** (not on token refresh)
+it reads the groups claim from userinfo and makes that list the user's
+**entire** set of Piwigo groups: missing groups are created, and every other
+membership is removed, including ones added by hand in Piwigo. If the claim is
+missing, groups are left alone; an empty list removes all of them. There is no
+prefix filter, so the filtering is done in Authentik: a custom claim that
+only carries the `piwigo-…` groups. Manage group membership in Authentik only.
 
 ### Authentik
 
-1. *Applications > Providers > Create > OAuth2/OpenID Provider*:
-   - Name `piwigo`, client type **Confidential**. Note the client ID and secret.
-   - Redirect URI, strict:
-     `https://piwigo.cobbler.gordns.net/plugins/OpenIdConnect/auth.php`
-     (the plugin's admin page shows the exact URL it sends).
-   - Signing key: the self-signed certificate (RS256).
-   - Scopes: `openid`, `email`, `profile`, `offline_access`. Authentik's docs
-     say `profile` includes group membership; the plugin's test button
-     (below) shows whether `groups` actually arrives. If it doesn't, add a
-     scope mapping that returns
-     `{"groups": [g.name for g in request.user.ak_groups.all()]}` and
-     select it.
-2. *Applications > Create*: name `Piwigo`, slug `piwigo`, provider `piwigo`.
+1. *Customization > Property Mappings > Create > Scope Mapping*:
+   - Name `Piwigo groups`, **Scope name** `piwigo`.
+   - Expression:
+     ```python
+     return {
+         "piwigo_groups": [
+             group.name
+             for group in request.user.ak_groups.all()
+             if group.name.lower().startswith("piwigo-")
+         ]
+     }
+     ```
+     A separate claim name keeps it apart from the `groups` claim that
+     Authentik's `profile` mapping may already send. Use the mapping's
+     *Test* button on a family user to check the output, since
+     `ak_groups` is the name in Authentik's docs examples and I couldn't test
+     it against your version.
+2. *Applications > Providers > Create > OAuth2/OpenID Provider*: name
+   `piwigo`, client type **Confidential**, redirect URI (strict)
+   `https://piwigo.cobbler.gordns.net/plugins/OpenIdConnect/auth.php`,
+   signing key: the self-signed certificate. Scopes: the defaults
+   (`openid`, `email`, `profile`) plus `Piwigo groups`.
+3. *Applications > Create*: `Piwigo`, slug `piwigo`, provider `piwigo`.
    Bind the family group(s) so only they can use it.
-3. Make groups named `piwigo-…` (e.g. `piwigo-family`, `piwigo-cousins`) and
+4. Make groups named `piwigo-…` (e.g. `piwigo-family`, `piwigo-cousins`) and
    add people.
-4. Keep the client ID/secret in OpenBao too, e.g.
+5. Keep the client ID/secret in OpenBao too, e.g.
    `bao kv put secret/piwigo/oidc client_id=… client_secret=…`. The plugin
    reads its settings from Piwigo's database, so they're entered on its admin
    page rather than pulled by an ExternalSecret.
 
 ### Piwigo (after this is merged and the pod has restarted)
 
-1. *Admin > Plugins*: activate **OpenId Connect** (version 1.1.0).
-2. *Admin > Plugins > OpenId Connect* (settings):
+1. *Admin > Plugins*: activate **OpenId Connect** (2.2.0).
+2. Plugin settings:
    - Issuer URL `https://auth.joshgordon.app/application/o/piwigo/`
-   - Client ID / secret from step 1
-   - Scopes `openid profile email offline_access`
+   - Client ID / secret from Authentik
+   - Scopes `openid profile email piwigo`
    - Preferred username `preferred_username`
-   - Group sync: tick it, prefix `piwigo-`, create groups on. Save.
-3. Click **Test authorization code flow**. It should say "Successful!" and
-   list your groups and which ones sync manages.
-4. Click **Create user with authorization code flow** to make your own
-   Authentik-backed user, then as the local webmaster give it webmaster
-   status (*Admin > Users*). Enabling a flow turns off local logins.
-5. Tick **Enable Authorization Code Flow** and save.
-6. Per album: *Edit > Permissions*, set it private and allow the `piwigo-…`
-   groups that should see it.
+   - *Enable groups management* on, Groups claim `piwigo_groups`
+   - **Save**, then *Test authorization code flow* (tests use saved settings).
+3. Link your own account: from your profile, *Link my OpenID Connect
+   account* (works for the webmaster), or *Create user with authorization
+   code flow* and give it webmaster status.
+4. Enable the authorization code flow. Local passwords then stop working; the
+   plugin's *Allow webmasters to log in with their local password* option is
+   the fallback (`identification.php?oidc_local=1`).
+5. Per album: *Edit > Permissions*, private, allow the `piwigo-…` groups. To
+   set permissions before anyone logs in, create the groups in Piwigo by hand
+   with the same names.
+
+Group changes in Authentik reach Piwigo at the user's next login.
 
 While the gallery has no photos, Piwigo's "no photo yet" page takes over every
 page for guests, the login page included. Add a photo first (or use that
 page's "deactivate" link).
 
-If a login setting locks everyone out: uncomment lines in
-`oidc-plugin/conf.php` (e.g. `'authorization_code_flow' => false,`) and push.
-That file overrides the database settings, and the new ConfigMap rolls the pod.
-
-Logs: the plugin writes `[OpenIdConnect]` lines (groups created, status
-changes, a missing claim, a refused registration) to Piwigo's log in
-`_data/logs/` on the volume.
-
-### Updating the plugin
-
-Edit the files in `oidc-plugin/`. If `composer.json` changes, rebuild the
-tarball from a checkout of the plugin:
-
-```sh
-composer install --no-dev
-tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
-  --exclude='*/tests' --exclude='*/docs' -cf - vendor | gzip -n -9 > vendor.tar.gz
-```
+Lockout escape: create `plugins/OpenIdConnect/conf.php` on the volume from
+the plugin's `conf.php.dist` with `'authorization_code_flow' => false,`
+(`kubectl -n piwigo exec deploy/piwigo -- ...`). The init container keeps it.
 
 If family should reach Piwigo from outside the LAN, a route on the external
 gateway (`gateway.joshgordon.net/external` label on the namespace) is a
