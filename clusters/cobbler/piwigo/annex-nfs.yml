@@ -1,0 +1,54 @@
+---
+# The whole photo tree on the NAS (the git-annex repo, /data/tank/pictures),
+# over NFS, read-only. Only the annex-view sidecar in piwigo.yml mounts it;
+# Piwigo itself sees just "LR Exports", through that sidecar's bindfs view
+# with the annex symlinks resolved. The whole tree is needed because every
+# file under "LR Exports" is a symlink into .git/annex/objects at the top.
+#
+# Static PV bound to one PVC, so nothing provisions or deletes anything on the
+# NAS. New names (it was piwigo-galleries-nfs / piwigo-galleries) because a
+# PV's NFS server and path can't be changed after creation; Flux prunes the
+# old pair (Retain: the NAS is untouched).
+#
+# ZFS: an NFS export doesn't reach into child datasets. If "LR Exports" or
+# .git/annex sit in their own datasets under tank/pictures, the export needs
+# crossmnt (or its own exports) or those folders show up empty.
+#
+# The kubelet does the NFS mount on the node, so Cilium policies don't apply
+# to it; the node needs an NFS client and must be allowed by the export.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: piwigo-annex-nfs
+spec:
+  capacity:
+    storage: 1Ti # informational for static NFS; must be >= the PVC request
+  accessModes:
+    - ReadOnlyMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  mountOptions:
+    - hard
+    - nfsvers=4.1
+  nfs:
+    server: 10.3.14.61
+    # The annex root, exported on the NAS for this (Dec 30).
+    path: /data/tank/pictures
+    readOnly: true
+  claimRef:
+    namespace: piwigo
+    name: piwigo-annex
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: piwigo-annex
+  namespace: piwigo
+spec:
+  accessModes:
+    - ReadOnlyMany
+  storageClassName: ""
+  volumeName: piwigo-annex-nfs
+  resources:
+    requests:
+      storage: 1Ti

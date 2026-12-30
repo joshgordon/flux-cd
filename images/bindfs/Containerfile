@@ -1,0 +1,27 @@
+# bindfs (FUSE) for sidecars that re-mount a folder with different options,
+# e.g. clusters/cobbler/piwigo: resolves the git-annex symlinks in the NAS
+# photo tree so Piwigo sees plain files.
+#
+# Just Debian's own packages, nothing else: the third-party bindfs images on
+# Docker Hub are years stale or single-arch, and cobbler needs amd64 + arm64.
+# The mount command and its options live in the manifest that uses it.
+#
+# CI (.github/workflows/bindfs-image.yml) builds amd64 and arm64 and pushes
+# ghcr.io/joshgordon/bindfs:<IMAGE_VERSION>. Bump IMAGE_VERSION whenever this
+# file changes so pods pick up the new image. Local build:
+#   podman build -t ghcr.io/joshgordon/bindfs:dev images/bindfs
+FROM docker.io/library/debian:trixie-slim
+
+ARG IMAGE_VERSION=1.0.0
+
+# fuse3 for /etc/fuse.conf and fusermount3; mount for umount; util-linux for
+# mountpoint (used by the startup probe).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends bindfs fuse3 mount util-linux \
+ && rm -rf /var/lib/apt/lists/*
+
+LABEL org.opencontainers.image.source="https://github.com/joshgordon/flux-cd" \
+      org.opencontainers.image.description="bindfs from Debian trixie" \
+      org.opencontainers.image.version="${IMAGE_VERSION}"
+
+ENTRYPOINT ["bindfs"]

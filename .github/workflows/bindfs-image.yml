@@ -1,0 +1,65 @@
+name: bindfs image
+
+# Builds images/bindfs for amd64 and arm64 (cobbler has both).
+# - Pull requests: build only.
+# - Pushes to main: build and push ghcr.io/<owner>/bindfs:<IMAGE_VERSION>
+#   (from the Containerfile) plus `latest` and `sha-<commit>`.
+# - Run by hand (Actions > bindfs image > Run workflow) from any branch: build
+#   and push the same tags (`latest` only from main). Use this to publish an
+#   image before merging the manifest that needs it.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - images/bindfs/**
+      - .github/workflows/bindfs-image.yml
+  pull_request:
+    paths:
+      - images/bindfs/**
+      - .github/workflows/bindfs-image.yml
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read image version
+        id: version
+        run: echo "image=$(sed -n 's/^ARG IMAGE_VERSION=//p' images/bindfs/Containerfile)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to ghcr.io
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/bindfs
+          tags: |
+            type=raw,value=${{ steps.version.outputs.image }},enable=${{ github.event_name != 'pull_request' }}
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,prefix=sha-,format=short
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: images/bindfs
+          file: images/bindfs/Containerfile
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
