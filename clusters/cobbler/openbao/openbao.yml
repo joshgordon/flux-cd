@@ -169,6 +169,13 @@ spec:
               tls_key_file = "/openbao/tls/tls.key"
               tls_disable = "false"
 
+              # Pick up cert-manager renewals of vault-tls-cert without a
+              # restart. OpenBao (2.7.0+) re-reads both files every 30s and
+              # swaps the listener cert when their contents change. This
+              # works because the Secret is a plain volume mount (no
+              # subPath), so kubelet updates the files in place.
+              tls_auto_reload = true
+
               # /v1/sys/metrics without a token, for vmagent
               # (clusters/cobbler/monitoring/scrapes.yml).
               telemetry {
