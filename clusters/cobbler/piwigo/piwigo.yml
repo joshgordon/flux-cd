@@ -1,0 +1,128 @@
+---
+# Everything Piwigo keeps lives on this volume: the Piwigo code (the image
+# copies it here on first start and on upgrades), local/config, plugins,
+# uploaded originals (upload/), sync galleries (galleries/) and generated
+# sizes (_data/). Longhorn volumes can be expanded in place when it fills.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: piwigo-data-longhorn
+  namespace: piwigo
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: piwigo
+  name: piwigo
+  namespace: piwigo
+spec:
+  # Never more than 1: the data volume is ReadWriteOnce.
+  replicas: 1
+  selector:
+    matchLabels:
+      app: piwigo
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: piwigo
+        ingress.joshgordon.net/gateway: "true"
+    spec:
+      # Alpine/musl gives up on the gordns.net search domain instead of trying
+      # the name as-is (same fix as meshcentral). Matters for piwigo.org
+      # update/plugin checks through the toFQDNs egress rule.
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
+      containers:
+        - name: piwigo
+          # Official image (github.com/Piwigo/piwigo-docker): Alpine, nginx +
+          # php-fpm under s6. Its init runs as root to copy Piwigo onto the
+          # volume and chown it, then nginx/php-fpm run as the nginx user.
+          image: docker.io/piwigo/piwigo:16.5.0
+          env:
+            - name: TZ
+              value: America/New_York
+            - name: PIWIGO_UID
+              value: "1000"
+            - name: PIWIGO_GID
+              value: "1000"
+          ports:
+            - name: http
+              containerPort: 80
+              protocol: TCP
+          volumeMounts:
+            - name: data
+              mountPath: /var/www/html/piwigo
+          # First start copies Piwigo onto the volume; every start chowns the
+          # whole volume, which gets slower as the library grows.
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              # php.ini in the image sets memory_limit=512M per request, and
+              # resizing large scans with ImageMagick can spike.
+              memory: 2Gi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: piwigo-data-longhorn
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app: piwigo
+  name: piwigo
+  namespace: piwigo
+spec:
+  ports:
+    - name: http
+      port: 80
+      protocol: TCP
+      targetPort: http
+  selector:
+    app: piwigo
+---
+# Internal only: *.cobbler.gordns.net on the internal gateway, same as mindwtr.
+# Piwigo builds absolute URLs from X-Forwarded-Proto/Host, which Envoy sets.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: piwigo
+  namespace: piwigo
+spec:
+  parentRefs:
+    - name: internal
+      namespace: internal-gateway
+  hostnames:
+    - piwigo.cobbler.gordns.net
+  rules:
+    - backendRefs:
+        - name: piwigo
+          port: 80
