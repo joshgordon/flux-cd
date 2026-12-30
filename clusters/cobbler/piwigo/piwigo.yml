@@ -44,6 +44,54 @@ spec:
         options:
           - name: ndots
             value: "1"
+      initContainers:
+        # Installs the OpenID Connect login plugin (PiwigoOpenIdConnectNext,
+        # pinned release + checksum) into plugins/ on the volume. Downloads
+        # only when the installed version differs from PLUGIN_VERSION, so
+        # normal restarts need no network. Activating the plugin and its
+        # settings live in Piwigo's database, not here. To update: bump both
+        # env values (sha256 of the release's OpenIdConnect.zip).
+        - name: install-oidc-plugin
+          image: docker.io/curlimages/curl:8.11.1
+          securityContext:
+            runAsUser: 0 # chown to PIWIGO_UID
+          env:
+            - name: PLUGIN_VERSION
+              value: "2.2.0"
+            - name: PLUGIN_SHA256
+              value: 09300d6d7039ec009e9b79cf3d4aea6ffc5703e672d76b61e3800034263ba868
+          command:
+            - sh
+            - -euc
+            - |
+              dst=/data/plugins/OpenIdConnect
+              new=/data/plugins/.OpenIdConnect.new
+              if grep -q "^Version: $PLUGIN_VERSION" "$dst/main.inc.php" 2>/dev/null; then
+                echo "OpenIdConnect $PLUGIN_VERSION already installed"
+                exit 0
+              fi
+              curl -fsSL --retry 3 -o /tmp/plugin.zip \
+                "https://github.com/ProximApp/PiwigoOpenIdConnectNext/releases/download/v$PLUGIN_VERSION/OpenIdConnect.zip"
+              echo "$PLUGIN_SHA256  /tmp/plugin.zip" | sha256sum -c -
+              rm -rf "$new"
+              mkdir -p "$new"
+              unzip -q /tmp/plugin.zip -d "$new"
+              # conf.php (local overrides) isn't in the package: keep it across updates
+              if [ -f "$dst/conf.php" ]; then cp -p "$dst/conf.php" "$new/OpenIdConnect/"; fi
+              chown -R 1000:1000 "$new"
+              rm -rf "$dst"
+              mv "$new/OpenIdConnect" "$dst"
+              rmdir "$new"
+              echo "installed OpenIdConnect $PLUGIN_VERSION"
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
       containers:
         - name: piwigo
           # Official image (github.com/Piwigo/piwigo-docker): Alpine, nginx +
@@ -64,8 +112,18 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /var/www/html/piwigo
+            # NAS photos for folder sync (galleries-nfs.yml), read-only.
+            - name: galleries
+              mountPath: /var/www/html/piwigo/galleries
+              readOnly: true
+            # The image's startup script, patched to leave galleries/ alone;
+            # the stock one aborts on a read-only mount there.
+            - name: init-script
+              mountPath: /init-script.sh
+              subPath: init-script.sh
+              readOnly: true
           # First start copies Piwigo onto the volume; every start chowns the
-          # whole volume, which gets slower as the library grows.
+          # whole volume (except galleries/), which gets slower as uploads grow.
           startupProbe:
             tcpSocket:
               port: http
@@ -92,6 +150,14 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: piwigo-data-longhorn
+        - name: galleries
+          persistentVolumeClaim:
+            claimName: piwigo-galleries
+            readOnly: true
+        - name: init-script
+          configMap:
+            name: piwigo-init-script
+            defaultMode: 0755
 ---
 apiVersion: v1
 kind: Service

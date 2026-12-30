@@ -8,8 +8,11 @@ A family-facing photo gallery to try out next to Immich. Internal only:
 | `namespace.yml` | `piwigo` namespace, allowed on the internal gateway |
 | `piwigo-secrets.yml` | `ExternalSecret` for the MariaDB passwords (from OpenBao) |
 | `mariadb.yml` | MariaDB 12.3 StatefulSet + Service, 2Gi Longhorn volume |
-| `piwigo.yml` | Piwigo 16.5.0 (official image) Deployment, 20Gi Longhorn volume, Service, HTTPRoute |
-| `piwigo-netpol.yml` | Cilium policies: Piwigo egress (DNS, MariaDB, piwigo.org); MariaDB reachable only from Piwigo |
+| `piwigo.yml` | Piwigo 16.5.0 (official image) Deployment (with an init container that installs the OIDC plugin), 20Gi Longhorn volume, Service, HTTPRoute |
+| `piwigo-netpol.yml` | Cilium policies: Piwigo egress (DNS, MariaDB, piwigo.org, Authentik, GitHub release downloads); MariaDB reachable only from Piwigo |
+| `galleries-nfs.yml` | Static NFS PV + PVC for the NAS photo folder, mounted read-only at `galleries/` |
+| `init-script/init-script.sh` | The image's startup script, patched to leave `galleries/` alone |
+| `kustomization.yaml` | Lists the above and builds the `piwigo-init-script` ConfigMap |
 
 ## Before merging
 
@@ -36,7 +39,7 @@ Mail isn't wired up: the image's postfix only delivers locally, so password
 resets and notifications go nowhere until an SMTP plugin/config and an egress
 rule for it are added.
 
-## Getting photos in (later)
+## Getting photos in
 
 Piwigo has two ways in, and they can be mixed:
 
@@ -46,10 +49,42 @@ Piwigo has two ways in, and they can be mixed:
   stop large files.
 - **Sync from a folder.** Anything under `galleries/` becomes albums (one per
   folder, nested folders = nested albums), and *Admin > Tools >
-  Synchronize* picks up new files. To use the Lightroom export folder, mount it
-  read-only at `/var/www/html/piwigo/galleries` (e.g. an NFS volume from the NAS).
-  Not wired here yet. Sync albums mirror the folders: you can't move photos
-  between them inside Piwigo.
+  Synchronize* picks up new files. Sync albums mirror the folders: you can't
+  move photos between them inside Piwigo.
+
+### NAS folder at `galleries/` (read-only NFS)
+
+`galleries-nfs.yml` is a static NFS PersistentVolume + PVC, mounted read-only
+at `/var/www/html/piwigo/galleries`. **Fill in `server` and `path` there
+before merging**; with the placeholders the pod can't start.
+
+The image's stock `/init-script.sh` runs with `set -e` and, at every start,
+does a recursive `setfacl` and `chown` over everything under
+`/var/www/html/piwigo` (and copies Piwigo's code there on install or
+upgrade, including `galleries/index.php`). On a read-only mount that fails
+and the container never starts (checked: `cp: can't create
+'.../galleries/index.php': Read-only file system`, then s6 gives up); on a
+writable one it would re-own your photos. So `init-script/init-script.sh`, a
+copy of the 16.5.0 image's script with only those three steps told to skip
+`galleries/`, is mounted over it from a ConfigMap. When you bump the image
+tag, re-copy the script from the new image
+(`docker run --rm --entrypoint cat piwigo/piwigo:<tag> /init-script.sh`) and
+re-apply the changes (diff against the old copy).
+
+Permissions: the files keep their NAS owners. Piwigo's nginx and php-fpm run
+as `nginx` (uid 100, gid 101) and switch users with the image's own groups,
+so a pod `supplementalGroups` doesn't reach them. Folders need to be readable
+and searchable by others (`chmod -R o+rX`), or owned by uid 100 / gid 101 on
+the NAS side. Piwigo writes thumbnails and sizes to `_data/` on the Longhorn
+volume, never into `galleries/`.
+
+File and folder names: by default sync skips any name with characters other
+than `a-z A-Z 0-9 - _ .`, so spaces and accents are skipped. To allow them,
+add to `local/config/config.inc.php` (*Admin > Plugins > LocalFiles
+Editor*) one of the examples from Piwigo's `config_default.inc.php`, e.g.
+`$conf['sync_chars_regex'] = '/^[-_.\p{L}\p{N}\p{Z}()\[\]]+$/u';`
+(letters, digits and spaces in any language). The web uploader has no such
+limit.
 
 Export JPEGs for Piwigo rather than pointing it at the TIFF masters: browsers
 can't show TIFF, and every size Piwigo shows would have to be generated from
@@ -82,24 +117,102 @@ Not checked yet: that a Lightroom Classic JPEG export of these scans actually
 carries IPTC-IIM Keywords and not only XMP. Check one export with
 `exiftool -IPTC:Keywords -XMP:Subject file.jpg`.
 
-## Login via Authentik (later)
+## Login via Authentik, with group sync
 
-Not part of this first try. What it would take:
+Plugin: [PiwigoOpenIdConnectNext](https://github.com/ProximApp/PiwigoOpenIdConnectNext)
+2.2.0, a maintained fork of jasperweyne/PiwigoOpenIdConnect (README says
+tested with Piwigo 16.5 on PHP 8.4; also in Piwigo's extension library,
+eid 1049). It has groups management built in.
 
-1. Install the community OpenID Connect plugin (jasperweyne/PiwigoOpenIdConnect)
-   from Piwigo's plugin manager or by unzipping a release into `plugins/` on
-   the volume. Check that it still works with Piwigo 16/17 first; it's a small,
-   thinly maintained plugin.
-2. In Authentik: an OAuth2/OIDC provider + application for Piwigo, redirect
-   URI per the plugin's docs, and bind the family group to it.
-3. Store the client id/secret in OpenBao. The plugin keeps its settings in
-   Piwigo's database (set through its admin page), so they're entered there
-   rather than pulled by an ExternalSecret.
-4. Egress: allow `auth.joshgordon.app` and the external gateway's onward hops
-   (CrowdSec bouncer, Authentik server), the same block miniflux-egress uses.
-5. If family should reach it from outside the LAN, a route on the external
-   gateway (`gateway.joshgordon.net/external` label on the namespace) is a
-   separate decision.
+How it gets installed: the `install-oidc-plugin` init container downloads the
+pinned release zip from GitHub, checks its sha256, and unpacks it to
+`plugins/OpenIdConnect` on the volume, keeping a `conf.php` if there is one.
+It downloads only when the installed version differs from `PLUGIN_VERSION`,
+so normal restarts need no network. If the download or checksum fails, the
+init container fails and the pod waits (the old plugin is left in place).
+To update, bump `PLUGIN_VERSION` and `PLUGIN_SHA256` in `piwigo.yml`
+(`curl -sL <release zip> | sha256sum`). Don't also update it from Piwigo's
+plugin manager, or the two will fight.
+
+`piwigo-netpol.yml` lets Piwigo reach `auth.joshgordon.app` (same block as
+miniflux) and GitHub's release download hosts.
+
+### How its group sync behaves (checked in its 2.2.0 source)
+
+With *Enable groups management* on, at each **login** (not on token refresh)
+it reads the groups claim from userinfo and makes that list the user's
+**entire** set of Piwigo groups: missing groups are created, and every other
+membership is removed, including ones added by hand in Piwigo. If the claim is
+missing, groups are left alone; an empty list removes all of them. There is no
+prefix filter, so the filtering is done in Authentik: a custom claim that
+only carries the `piwigo-…` groups. Manage group membership in Authentik only.
+
+### Authentik
+
+1. *Customization > Property Mappings > Create > Scope Mapping*:
+   - Name `Piwigo groups`, **Scope name** `piwigo`.
+   - Expression:
+     ```python
+     return {
+         "piwigo_groups": [
+             group.name
+             for group in request.user.ak_groups.all()
+             if group.name.lower().startswith("piwigo-")
+         ]
+     }
+     ```
+     A separate claim name keeps it apart from the `groups` claim that
+     Authentik's `profile` mapping may already send. Use the mapping's
+     *Test* button on a family user to check the output, since
+     `ak_groups` is the name in Authentik's docs examples and I couldn't test
+     it against your version.
+2. *Applications > Providers > Create > OAuth2/OpenID Provider*: name
+   `piwigo`, client type **Confidential**, redirect URI (strict)
+   `https://piwigo.cobbler.gordns.net/plugins/OpenIdConnect/auth.php`,
+   signing key: the self-signed certificate. Scopes: the defaults
+   (`openid`, `email`, `profile`) plus `Piwigo groups`.
+3. *Applications > Create*: `Piwigo`, slug `piwigo`, provider `piwigo`.
+   Bind the family group(s) so only they can use it.
+4. Make groups named `piwigo-…` (e.g. `piwigo-family`, `piwigo-cousins`) and
+   add people.
+5. Keep the client ID/secret in OpenBao too, e.g.
+   `bao kv put secret/piwigo/oidc client_id=… client_secret=…`. The plugin
+   reads its settings from Piwigo's database, so they're entered on its admin
+   page rather than pulled by an ExternalSecret.
+
+### Piwigo (after this is merged and the pod has restarted)
+
+1. *Admin > Plugins*: activate **OpenId Connect** (2.2.0).
+2. Plugin settings:
+   - Issuer URL `https://auth.joshgordon.app/application/o/piwigo/`
+   - Client ID / secret from Authentik
+   - Scopes `openid profile email piwigo`
+   - Preferred username `preferred_username`
+   - *Enable groups management* on, Groups claim `piwigo_groups`
+   - **Save**, then *Test authorization code flow* (tests use saved settings).
+3. Link your own account: from your profile, *Link my OpenID Connect
+   account* (works for the webmaster), or *Create user with authorization
+   code flow* and give it webmaster status.
+4. Enable the authorization code flow. Local passwords then stop working; the
+   plugin's *Allow webmasters to log in with their local password* option is
+   the fallback (`identification.php?oidc_local=1`).
+5. Per album: *Edit > Permissions*, private, allow the `piwigo-…` groups. To
+   set permissions before anyone logs in, create the groups in Piwigo by hand
+   with the same names.
+
+Group changes in Authentik reach Piwigo at the user's next login.
+
+While the gallery has no photos, Piwigo's "no photo yet" page takes over every
+page for guests, the login page included. Add a photo first (or use that
+page's "deactivate" link).
+
+Lockout escape: create `plugins/OpenIdConnect/conf.php` on the volume from
+the plugin's `conf.php.dist` with `'authorization_code_flow' => false,`
+(`kubectl -n piwigo exec deploy/piwigo -- ...`). The init container keeps it.
+
+If family should reach Piwigo from outside the LAN, a route on the external
+gateway (`gateway.joshgordon.net/external` label on the namespace) is a
+separate decision.
 
 ## Backups
 
