@@ -8,10 +8,12 @@
 #   - DNS
 #   - Its MariaDB
 #   - piwigo.org: update checks and the plugin/theme manager's downloads
+#   - Authentik (auth.joshgordon.app) for OIDC login: discovery, token,
+#     userinfo and JWKS calls are made server-side by the OpenID Connect
+#     plugin. Resolved via split-horizon DNS to the external gateway.
 #
 # Not allowed yet: outgoing mail (the image's postfix only delivers locally,
-# so password-reset and notification mails go nowhere), and Authentik for
-# OIDC login. See README.md.
+# so password-reset and notification mails go nowhere). See README.md.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -53,6 +55,36 @@ spec:
             - port: "443"
               protocol: TCP
             - port: "80"
+              protocol: TCP
+
+    # OIDC via the external gateway, the same block as miniflux-egress.
+    # auth.joshgordon.app resolves to the gateway's private LB IP, allowed by
+    # name. Envoy's onward connections for this request are checked against
+    # THIS policy, so the gateway's ext_authz call and the route's upstream
+    # must be allowed too.
+    - toFQDNs:
+        - matchName: auth.joshgordon.app
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    #   CrowdSec envoy bouncer (ext_authz gRPC)
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: crowdsec
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    #   Authentik server
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: authentik
+            app.kubernetes.io/name: authentik
+            app.kubernetes.io/component: server
+      toPorts:
+        - ports:
+            - port: "9000"
               protocol: TCP
 ---
 # MariaDB: only Piwigo may connect, and it talks to nothing. Probes are exec,

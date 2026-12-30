@@ -1,0 +1,31 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yml
+  - piwigo-secrets.yml
+  - mariadb.yml
+  - piwigo.yml
+  - piwigo-netpol.yml
+# The OpenID Connect login plugin (with Authentik group sync), copied onto the
+# Piwigo volume by the install-oidc-plugin init container. See
+# oidc-plugin/README.md. The generated name carries a content hash, so a
+# change to any of these files rolls the pod and reinstalls the plugin.
+configMapGenerator:
+  - name: piwigo-oidc-plugin
+    namespace: piwigo
+    files:
+      - oidc-plugin/admin.php
+      - oidc-plugin/api.php
+      - oidc-plugin/auth.php
+      - oidc-plugin/conf.php
+      - oidc-plugin/defaults.inc.php
+      - oidc-plugin/index.php
+      - oidc-plugin/main.inc.php
+      - oidc-plugin/maintain.class.php
+      - oidc-plugin/oidc.php
+      - oidc-plugin/config.tpl
+      - oidc-plugin/composer.json
+      - oidc-plugin/composer.lock
+      - oidc-plugin/LICENSE
+      # composer install --no-dev output, tarred reproducibly (binaryData)
+      - oidc-plugin/vendor.tar.gz

@@ -1,0 +1,61 @@
+<?php
+/*
+   Copyright 2020 Jasper Weyne
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+*/
+
+defined('PHPWG_ROOT_PATH') or die('Hacking attempt!');
+
+class OpenIdConnect_maintain extends PluginMaintain
+{
+
+	function install($plugin_version, &$errors=array())
+	{
+		global $conf;
+		global $prefixeTable;
+
+		if (empty($conf['OIDC']))
+		{
+			$defaults = include(dirname(__FILE__) . '/defaults.inc.php');
+			conf_update_param('OIDC', $defaults, true);
+		}
+
+		// `sub` is case sensitive, so compare it byte for byte. InnoDB allows
+		// a unique key on VARCHAR(255) in utf8mb4, which MyISAM's 1000-byte key
+		// limit doesn't. An existing table from 1.0.x is left as it is.
+		$query="CREATE TABLE IF NOT EXISTS `" . $prefixeTable . "oidc` (`sub` VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL, `user_id` MEDIUMINT(8) UNSIGNED NOT NULL, UNIQUE KEY `sub` (`sub`)) ENGINE = InnoDB DEFAULT CHARSET=utf8mb4;";
+		pwg_query($query);
+	}
+
+	function activate($plugin_version, &$errors = array())
+	{
+		$this->install($plugin_version, $errors);
+	}
+
+	function update($old_version, $new_version, &$errors=array())
+	{
+		$this->install($new_version, $errors);
+	}
+
+	function uninstall()
+	{
+		global $prefixeTable;
+		
+		conf_delete_param('OIDC');
+
+		$query="DROP TABLE IF EXISTS `" . $prefixeTable . "oidc`;";
+		pwg_query($query);
+	}
+}
+?>

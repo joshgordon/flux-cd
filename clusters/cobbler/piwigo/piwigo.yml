@@ -44,6 +44,39 @@ spec:
         options:
           - name: ndots
             value: "1"
+      initContainers:
+        # Installs the OpenID Connect plugin (oidc-plugin/) into plugins/ on
+        # the volume, replacing any older copy. Piwigo's own init leaves
+        # plugins/ alone when it copies or upgrades its code. Activating the
+        # plugin and its settings live in Piwigo's database, not here.
+        - name: install-oidc-plugin
+          image: docker.io/library/busybox:1.38-glibc
+          command:
+            - sh
+            - -euc
+            - |
+              dst=/data/plugins/OpenIdConnect
+              rm -rf "$dst.new"
+              mkdir -p "$dst.new/template"
+              cp -L /plugin/*.php /plugin/composer.json /plugin/composer.lock /plugin/LICENSE "$dst.new/"
+              cp -L /plugin/config.tpl "$dst.new/template/"
+              tar -xzf /plugin/vendor.tar.gz -C "$dst.new"
+              chown -R 1000:1000 "$dst.new"
+              rm -rf "$dst"
+              mv "$dst.new" "$dst"
+              echo "installed $(grep -m1 '^Version:' "$dst/main.inc.php")"
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: oidc-plugin
+              mountPath: /plugin
+              readOnly: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
       containers:
         - name: piwigo
           # Official image (github.com/Piwigo/piwigo-docker): Alpine, nginx +
@@ -92,6 +125,9 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: piwigo-data-longhorn
+        - name: oidc-plugin
+          configMap:
+            name: piwigo-oidc-plugin
 ---
 apiVersion: v1
 kind: Service
