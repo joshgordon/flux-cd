@@ -1,0 +1,45 @@
+---
+# Photos for Piwigo's folder sync, from the NAS over NFS, mounted read-only at
+# /var/www/html/piwigo/galleries (see piwigo.yml). Static PV bound to one PVC,
+# so nothing provisions or deletes anything on the NAS.
+#
+# FILL IN server and path below before merging: until they're real, the
+# Piwigo pod can't mount the volume and won't start.
+#
+# The kubelet does the NFS mount on the node, so Cilium policies don't apply
+# to it; the node needs an NFS client and must be allowed by the export.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: piwigo-galleries-nfs
+spec:
+  capacity:
+    storage: 1Ti # informational for static NFS; must be >= the PVC request
+  accessModes:
+    - ReadOnlyMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  mountOptions:
+    - hard
+    - nfsvers=4.1
+  nfs:
+    server: FILL-IN-NAS-ADDRESS # e.g. the NAS's IP on the LAN
+    path: /FILL-IN/EXPORT/PATH # the exported folder that holds the albums
+    readOnly: true
+  claimRef:
+    namespace: piwigo
+    name: piwigo-galleries
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: piwigo-galleries
+  namespace: piwigo
+spec:
+  accessModes:
+    - ReadOnlyMany
+  storageClassName: ""
+  volumeName: piwigo-galleries-nfs
+  resources:
+    requests:
+      storage: 1Ti

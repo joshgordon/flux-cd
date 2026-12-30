@@ -6,6 +6,7 @@ resources:
   - mariadb.yml
   - piwigo.yml
   - piwigo-netpol.yml
+  - galleries-nfs.yml
 # The OpenID Connect login plugin (with Authentik group sync), copied onto the
 # Piwigo volume by the install-oidc-plugin init container. See
 # oidc-plugin/README.md. The generated name carries a content hash, so a
@@ -29,3 +30,9 @@ configMapGenerator:
       - oidc-plugin/LICENSE
       # composer install --no-dev output, tarred reproducibly (binaryData)
       - oidc-plugin/vendor.tar.gz
+  # Patched /init-script.sh: same as the image's, but skips galleries/ (the
+  # read-only NAS mount). See init-script/init-script.sh.
+  - name: piwigo-init-script
+    namespace: piwigo
+    files:
+      - init-script/init-script.sh

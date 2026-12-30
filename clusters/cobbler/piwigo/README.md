@@ -10,7 +10,9 @@ A family-facing photo gallery to try out next to Immich. Internal only:
 | `mariadb.yml` | MariaDB 12.3 StatefulSet + Service, 2Gi Longhorn volume |
 | `piwigo.yml` | Piwigo 16.5.0 (official image) Deployment, 20Gi Longhorn volume, Service, HTTPRoute |
 | `piwigo-netpol.yml` | Cilium policies: Piwigo egress (DNS, MariaDB, piwigo.org, Authentik); MariaDB reachable only from Piwigo |
-| `kustomization.yaml` | Lists the above and builds the `piwigo-oidc-plugin` ConfigMap from `oidc-plugin/` |
+| `galleries-nfs.yml` | Static NFS PV + PVC for the NAS photo folder, mounted read-only at `galleries/` |
+| `init-script/init-script.sh` | The image's startup script, patched to leave `galleries/` alone |
+| `kustomization.yaml` | Lists the above and builds the `piwigo-oidc-plugin` and `piwigo-init-script` ConfigMaps |
 | `oidc-plugin/` | Patched OpenID Connect plugin (Authentik login + group sync), installed by an init container |
 
 ## Before merging
@@ -48,10 +50,42 @@ Piwigo has two ways in, and they can be mixed:
   stop large files.
 - **Sync from a folder.** Anything under `galleries/` becomes albums (one per
   folder, nested folders = nested albums), and *Admin > Tools >
-  Synchronize* picks up new files. To use the Lightroom export folder, mount it
-  read-only at `/var/www/html/piwigo/galleries` (e.g. an NFS volume from the NAS).
-  Not wired here yet. Sync albums mirror the folders: you can't move photos
-  between them inside Piwigo.
+  Synchronize* picks up new files. Sync albums mirror the folders: you can't
+  move photos between them inside Piwigo.
+
+### NAS folder at `galleries/` (read-only NFS)
+
+`galleries-nfs.yml` is a static NFS PersistentVolume + PVC, mounted read-only
+at `/var/www/html/piwigo/galleries`. **Fill in `server` and `path` there
+before merging**; with the placeholders the pod can't start.
+
+The image's stock `/init-script.sh` runs with `set -e` and, at every start,
+does a recursive `setfacl` and `chown` over everything under
+`/var/www/html/piwigo` (and copies Piwigo's code there on install or
+upgrade, including `galleries/index.php`). On a read-only mount that fails
+and the container never starts (checked: `cp: can't create
+'.../galleries/index.php': Read-only file system`, then s6 gives up); on a
+writable one it would re-own your photos. So `init-script/init-script.sh`, a
+copy of the 16.5.0 image's script with only those three steps told to skip
+`galleries/`, is mounted over it from a ConfigMap. When you bump the image
+tag, re-copy the script from the new image
+(`docker run --rm --entrypoint cat piwigo/piwigo:<tag> /init-script.sh`) and
+re-apply the changes (diff against the old copy).
+
+Permissions: the files keep their NAS owners. Piwigo's nginx and php-fpm run
+as `nginx` (uid 100, gid 101) and switch users with the image's own groups,
+so a pod `supplementalGroups` doesn't reach them. Folders need to be readable
+and searchable by others (`chmod -R o+rX`), or owned by uid 100 / gid 101 on
+the NAS side. Piwigo writes thumbnails and sizes to `_data/` on the Longhorn
+volume, never into `galleries/`.
+
+File and folder names: by default sync skips any name with characters other
+than `a-z A-Z 0-9 - _ .`, so spaces and accents are skipped. To allow them,
+add to `local/config/config.inc.php` (*Admin > Plugins > LocalFiles
+Editor*) one of the examples from Piwigo's `config_default.inc.php`, e.g.
+`$conf['sync_chars_regex'] = '/^[-_.\p{L}\p{N}\p{Z}()\[\]]+$/u';`
+(letters, digits and spaces in any language). The web uploader has no such
+limit.
 
 Export JPEGs for Piwigo rather than pointing it at the TIFF masters: browsers
 can't show TIFF, and every size Piwigo shows would have to be generated from

@@ -97,8 +97,18 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /var/www/html/piwigo
+            # NAS photos for folder sync (galleries-nfs.yml), read-only.
+            - name: galleries
+              mountPath: /var/www/html/piwigo/galleries
+              readOnly: true
+            # The image's startup script, patched to leave galleries/ alone;
+            # the stock one aborts on a read-only mount there.
+            - name: init-script
+              mountPath: /init-script.sh
+              subPath: init-script.sh
+              readOnly: true
           # First start copies Piwigo onto the volume; every start chowns the
-          # whole volume, which gets slower as the library grows.
+          # whole volume (except galleries/), which gets slower as uploads grow.
           startupProbe:
             tcpSocket:
               port: http
@@ -128,6 +138,14 @@ spec:
         - name: oidc-plugin
           configMap:
             name: piwigo-oidc-plugin
+        - name: galleries
+          persistentVolumeClaim:
+            claimName: piwigo-galleries
+            readOnly: true
+        - name: init-script
+          configMap:
+            name: piwigo-init-script
+            defaultMode: 0755
 ---
 apiVersion: v1
 kind: Service
