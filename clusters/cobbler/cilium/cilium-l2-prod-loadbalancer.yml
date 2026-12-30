@@ -27,4 +27,4 @@ spec:
       expose: "true"
   blocks:
     - start: 10.3.14.48
-      stop: 10.3.14.63
+      stop: 10.3.14.60
