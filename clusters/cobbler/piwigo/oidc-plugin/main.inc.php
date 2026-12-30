@@ -3,7 +3,7 @@
 Plugin Name: OpenId Connect
 Version: 1.1.0
 Description: This plugin provides OpenID Connect integration, with group sync from a groups claim.
-Plugin URI: http://piwigo.org/ext/extension_view.php?eid=918
+Plugin URI: https://github.com/jasperweyne/PiwigoOpenIdConnect
 Author: Jasper Weyne
 Author URI: http://github.com/jasperweyne
 Has Settings: true

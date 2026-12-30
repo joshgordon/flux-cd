@@ -40,7 +40,7 @@ Mail isn't wired up: the image's postfix only delivers locally, so password
 resets and notifications go nowhere until an SMTP plugin/config and an egress
 rule for it are added.
 
-## Getting photos in (later)
+## Getting photos in
 
 Piwigo has two ways in, and they can be mixed:
 

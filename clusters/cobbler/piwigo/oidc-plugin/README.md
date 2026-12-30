@@ -1,85 +1,127 @@
-# Piwigo OpenID Connect plugin (1.1.0, with group sync)
+# Piwigo OpenID Connect plugin, with group sync
 
-This is jasperweyne/PiwigoOpenIdConnect 1.0.4 (last upstream change
-2021-09-24) with group sync added and fixes for Piwigo 16 / PHP 8.4. What
-changed is listed under "Changes in 1.1.0" below; `tests/plan_test.php` covers
-the group-sync rules.
+A Piwigo plugin for single sign-on with any OpenID Connect provider
+(Authentik, Keycloak, Authelia, Zitadel, Google, ...). It supports the
+authorization code flow and the legacy resource owner credentials (password)
+flow, which also enables login through Piwigo's web API.
 
-## Changes in 1.1.0
+This is a fork of [jasperweyne/PiwigoOpenIdConnect](https://github.com/jasperweyne/PiwigoOpenIdConnect)
+by Jasper Weyne (upstream 1.0.4, 2021). Version 1.1.0 adds **group sync**:
+each user's Piwigo groups follow the groups your provider sends, so album
+permissions can be managed in the provider. It also brings the plugin up to
+date for Piwigo 16 and PHP 8.4. See [CHANGELOG.md](CHANGELOG.md).
 
-Group sync (off until you tick it on the plugin's admin page):
+Thanks to Jasper Weyne for the original plugin, and to jumbojett for the
+OpenID Connect library it uses.
 
-- At each login, and each time the access token is refreshed, the user's
-  Piwigo groups are set from the groups claim (default claim name `groups`,
-  read from userinfo, then the ID token).
-- Only groups whose names start with the prefix (default `piwigo-`,
-  case-insensitive) are managed. The user is added to the ones in the claim and
-  removed from the other prefixed ones. Groups without the prefix (made by hand
-  in Piwigo) are never touched. Piwigo group names equal the provider's names,
-  prefix included.
-- Missing prefixed groups are created (can be turned off).
-- If the claim is missing, nothing changes, so a broken scope mapping can't
-  strip everyone's access. An empty list does remove all managed groups.
-- Optional admin group: members get Piwigo's `admin` status at login, and
-  `admin` users not in it go back to `normal`. Only normal and admin users are
-  changed; webmasters, the main webmaster account, guests and generic accounts
-  never are.
-- The per-user album permission cache is cleared when anything changes.
-- Log lines go to Piwigo's log (`_data/logs/log_<date>_<hash>.txt`).
+## Requirements
 
-Fixes:
-
-- OpenID client library updated from jumbojett/openid-connect-php 0.9.2 to
-  1.0.2 (phpseclib 3); its PHP 8.4 deprecation notices are muted at load,
-  because Piwigo prints PHP notices in the page by default.
-- Usernames and emails are escaped before they reach SQL (a name with an
-  apostrophe used to break the login).
-- A login whose username is already used by a local account now fails cleanly
-  with a message, instead of writing a broken row.
-- The redirect URL is set explicitly, and the one shown on the admin page is the
-  one used.
-- No crash, and no logout every time the access token expires, when the
-  provider gives no refresh token. (Authentik gives one only with the
-  `offline_access` scope.) A failed refresh logs the user out.
-- Settings are saved without Piwigo's added backslashes, the save form checks
-  Piwigo's security token, and settings added in new versions get defaults on
-  existing installs.
-- New installs create the user table as InnoDB utf8mb4 with a
-  case-sensitive `sub` (the old MyISAM utf8 definition fails where `utf8`
-  means utf8mb4).
-- userinfo is fetched once per login instead of five times.
-
-The admin page's "Test authorization code flow" button now also shows the
-groups claim it received and which groups sync would manage.
-
-Rebuilding `vendor/`: `composer install --no-dev` (PHP 8.2 platform pinned in
-composer.json).
-
----
-
-## Upstream README
-
-OpenID Connect is a Piwigo plugin which allows single sign-on logins using the
-OpenID Connect protocol. The protocol utilizes both the OpenID Connect Core and
-the OpenID Connect Discovery specifications. The plugin supports both the
-authorization code flow, as well as the (legacy) resource owner credentials
-flow, otherwise known as the password flow. Although legacy and recommended
-against, by enabling this flow, login through the Piwigo webservice API is
-enabled.
-
-Special thanks to jumbojett for the OpenID Connect library used in this plugin.
-
-## License
-This project is covered by the Apache 2.0 License, please refer to the LICENSE
-file enclosed.
+- Piwigo 16 (tested on 16.5.0; older versions untested)
+- PHP 8.2 or newer, with curl, json, mbstring and openssl (tested on 8.4;
+  syntax and unit tests on 8.3)
 
 ## Install
-To install the plugin in a Piwigo installation, please download a release and
-unzip it to the /plugins folder within your Piwigo installation. Enable the
-plugin from Piwigo (it should be visible), and configure the plugin through the
-admin. Test that your installation is functional before enabling a flow.
 
-To install this repository, clone the repository or download its contents
-manually. Note that at least, PHP 5.6 is required, and PHP 7.0 is recommended.
-Also, Composer is required for downloading the dependencies, which can be done
-by executing the shell command `composer install`.
+Download `OpenIdConnect-<version>.zip` from the releases and unzip it into
+Piwigo's `plugins/` folder, so you get `plugins/OpenIdConnect/main.inc.php`.
+The folder must be named `OpenIdConnect`. Then activate **OpenId Connect** in
+*Admin > Plugins* and open its settings.
+
+From source: clone into `plugins/OpenIdConnect` and run
+`composer install --no-dev`.
+
+Upgrading from upstream 1.0.x: replace the folder. Existing settings and
+linked users are kept; new settings get their defaults.
+
+## Set up
+
+1. In your provider, create an OpenID Connect client (confidential, with a
+   secret) and register the redirect URI shown at the top of the plugin's
+   "Authorization Code Flow" section:
+   `https://<your-piwigo>/plugins/OpenIdConnect/auth.php`.
+2. In the plugin's settings: issuer URL, client ID and secret. The rest is
+   read from the issuer's `.well-known/openid-configuration`.
+3. Scopes: `openid profile email`, plus whatever your provider needs for
+   groups and refresh tokens (see below).
+4. Set "Preferred username" to `preferred_username` (or another claim that is
+   unique per user); otherwise usernames are the opaque `sub`.
+5. Click **Test authorization code flow**. A new tab should say
+   "Successful!" and list the groups it received.
+6. Click **Create user with authorization code flow** to create your own
+   provider-backed user, and give it webmaster status in *Admin > Users*
+   while still logged in locally. **Enabling a flow turns off local Piwigo
+   logins.**
+7. Tick **Enable Authorization Code Flow** and save.
+
+If a setting locks you out, edit `conf.php` in the plugin folder: anything
+uncommented there overrides the settings stored in the database (e.g.
+`'authorization_code_flow' => false,`).
+
+Note: while the gallery has no photos, Piwigo's "no photo yet" page takes over
+every page for guests, including the login page. Add a photo first, or use
+that page's "deactivate" link.
+
+## Group sync
+
+Off by default; tick "Sync Piwigo groups from the groups claim".
+
+- Runs at each login, and each time the access token is refreshed (only when
+  the provider issues refresh tokens).
+- Reads the groups claim (default name `groups`) from the userinfo response,
+  then the ID token. It accepts a list of names or a single name.
+- **Managed groups** are those whose names start with the prefix (default
+  `piwigo-`, case-insensitive). Piwigo group names equal the provider's names,
+  prefix included. The user is added to the managed groups in their claim and
+  removed from the other managed ones. **Groups without the prefix are never
+  touched**, so groups you make by hand in Piwigo keep working. An empty
+  prefix manages every group (the admin page warns about this).
+- Missing managed groups are created at the first login of someone in them
+  (can be turned off). To set album permissions before anyone logs in, create
+  the group in Piwigo by hand with the same name.
+- **A missing claim changes nothing**, so a broken scope mapping can't strip
+  everyone's access. An empty list does remove all managed groups.
+- **Admin group** (optional, empty = off): members get Piwigo's `admin` status
+  at login, and `admin` users not in it go back to `normal`. Only normal and
+  admin users are changed; webmasters, the main webmaster account, guests and
+  generic accounts never are.
+- The per-user permission cache is cleared when something changes, so new
+  album access applies on the next page.
+- Log lines go to Piwigo's log (`_data/logs/`), tagged `[OpenIdConnect]`.
+
+Then give albums access by group: *Album > Edit > Permissions*, private,
+allow the groups.
+
+### Provider notes
+
+These are starting points; the **Test authorization code flow** button shows
+what your provider actually sends.
+
+- **Authentik**: issuer `https://<authentik>/application/o/<app-slug>/`. Its
+  docs say the default `profile` scope includes group membership. Refresh
+  tokens need the `offline_access` scope. If `groups` doesn't arrive, add a
+  scope mapping returning
+  `{"groups": [g.name for g in request.user.ak_groups.all()]}`.
+- **Keycloak**: add a "Group Membership" mapper to the client (claim name
+  `groups`, add to userinfo). With "Full group path" on, names start with
+  `/`, so include it in the prefix or turn it off.
+- Others: any claim holding a list of group names works; set its name in
+  "Groups claim".
+
+## Development
+
+```sh
+composer install --no-dev # the OpenID Connect library
+php tests/plan_test.php   # unit tests for the group-sync rules
+python3 build.py          # writes dist/OpenIdConnect-<version>.zip
+```
+
+The release zip is built from the tracked files plus `vendor/`, with the
+version taken from `main.inc.php`.
+
+Plugin URI points at GitHub on purpose: Piwigo checks piwigo.org for updates
+by the extension id in that URI, and upstream's id would offer to replace this
+fork with upstream's version.
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE).
