@@ -1,0 +1,8 @@
+# Piwigo: a trial family photo gallery, internal only for now.
+# See README.md in this folder for first-run steps and what's not wired yet.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: piwigo
+  labels:
+    gateway.joshgordon.net/internal: "true"

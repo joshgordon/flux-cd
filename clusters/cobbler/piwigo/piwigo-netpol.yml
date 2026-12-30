@@ -1,0 +1,89 @@
+---
+# Egress allowlist for Piwigo. Once any egress rule selects the pod, Cilium
+# drops everything else it sends. Ingress comes only from the internal
+# gateway, via the clusterwide gateway-backends policy (pod label
+# ingress.joshgordon.net/gateway).
+#
+# What Piwigo dials out to:
+#   - DNS
+#   - Its MariaDB
+#   - piwigo.org: update checks and the plugin/theme manager's downloads
+#
+# Not allowed yet: outgoing mail (the image's postfix only delivers locally,
+# so password-reset and notification mails go nowhere), and Authentik for
+# OIDC login. See README.md.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: piwigo-egress
+  namespace: piwigo
+spec:
+  endpointSelector:
+    matchLabels:
+      app: piwigo
+  egress:
+    # DNS, through Cilium's DNS proxy so the toFQDNs rule below can learn IPs.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+          rules:
+            dns:
+              - matchPattern: "*"
+
+    - toEndpoints:
+        - matchLabels:
+            app: piwigo-db
+      toPorts:
+        - ports:
+            - port: "3306"
+              protocol: TCP
+
+    - toFQDNs:
+        - matchName: piwigo.org
+        - matchPattern: "*.piwigo.org"
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+            - port: "80"
+              protocol: TCP
+---
+# MariaDB: only Piwigo may connect, and it talks to nothing. Probes are exec,
+# so the kubelet needs no network path.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: piwigo-db
+  namespace: piwigo
+spec:
+  endpointSelector:
+    matchLabels:
+      app: piwigo-db
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app: piwigo
+      toPorts:
+        - ports:
+            - port: "3306"
+              protocol: TCP
+  egress:
+    # Name resolution is off (--skip-name-resolve); DNS only so the egress
+    # section isn't empty, which Cilium would read as "no egress policy".
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP

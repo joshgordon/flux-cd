@@ -1,0 +1,104 @@
+---
+# Single MariaDB instance just for Piwigo (Piwigo only supports MySQL/MariaDB,
+# so it can't use the shared CNPG cluster). Plain StatefulSet: there's no
+# MariaDB operator on cobbler, and one small database doesn't need one.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  labels:
+    app: piwigo-db
+  name: piwigo-db
+  namespace: piwigo
+spec:
+  serviceName: piwigo-db
+  replicas: 1
+  selector:
+    matchLabels:
+      app: piwigo-db
+  template:
+    metadata:
+      labels:
+        app: piwigo-db
+    spec:
+      containers:
+        - name: mariadb
+          image: docker.io/library/mariadb:12.3.4
+          args:
+            - --skip-name-resolve
+            - --character-set-server=utf8mb4
+            - --collation-server=utf8mb4_unicode_ci
+          env:
+            - name: MARIADB_DATABASE
+              value: piwigo
+            - name: MARIADB_USER
+              value: piwigo
+            - name: MARIADB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: piwigo-db
+                  key: MARIADB_PASSWORD
+            - name: MARIADB_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: piwigo-db
+                  key: MARIADB_ROOT_PASSWORD
+            # Run mariadb-upgrade on start when Renovate bumps the version.
+            - name: MARIADB_AUTO_UPGRADE
+              value: "1"
+            - name: TZ
+              value: America/New_York
+          ports:
+            - name: mysql
+              containerPort: 3306
+              protocol: TCP
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/mysql
+          # healthcheck.sh ships in the official image and uses a local
+          # healthcheck user the entrypoint creates, so probes need no network.
+          startupProbe:
+            exec:
+              command: ["healthcheck.sh", "--connect", "--innodb_initialized"]
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["healthcheck.sh", "--connect", "--innodb_initialized"]
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["healthcheck.sh", "--connect"]
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        storageClassName: longhorn
+        resources:
+          requests:
+            storage: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app: piwigo-db
+  name: piwigo-db
+  namespace: piwigo
+spec:
+  ports:
+    - name: mysql
+      port: 3306
+      protocol: TCP
+      targetPort: mysql
+  selector:
+    app: piwigo-db
