@@ -6,7 +6,7 @@ resources:
   - mariadb.yml
   - piwigo.yml
   - piwigo-netpol.yml
-  - galleries-nfs.yml
+  - annex-nfs.yml
 configMapGenerator:
   # Patched /init-script.sh: same as the image's, but skips galleries/ (the
   # read-only NAS mount). See init-script/init-script.sh.

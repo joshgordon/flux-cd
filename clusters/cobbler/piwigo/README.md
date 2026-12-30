@@ -8,9 +8,9 @@ A family-facing photo gallery to try out next to Immich. Internal only:
 | `namespace.yml` | `piwigo` namespace, allowed on the internal gateway |
 | `piwigo-secrets.yml` | `ExternalSecret` for the MariaDB passwords (from OpenBao) |
 | `mariadb.yml` | MariaDB 12.3 StatefulSet + Service, 2Gi Longhorn volume |
-| `piwigo.yml` | Piwigo 16.5.0 (official image) Deployment (with an init container that installs the OIDC plugin), 20Gi Longhorn volume, Service, HTTPRoute |
+| `piwigo.yml` | Piwigo 16.5.0 (official image) Deployment (with an init container that installs the OIDC plugin and the `annex-view` bindfs sidecar), 20Gi Longhorn volume, Service, HTTPRoute |
 | `piwigo-netpol.yml` | Cilium policies: Piwigo egress (DNS, MariaDB, piwigo.org, Authentik, GitHub release downloads); MariaDB reachable only from Piwigo |
-| `galleries-nfs.yml` | Static NFS PV + PVC for the NAS photo folder, mounted read-only at `galleries/` |
+| `annex-nfs.yml` | Static NFS PV + PVC for the whole NAS photo tree (the git-annex repo), read-only, used only by the `annex-view` sidecar |
 | `init-script/init-script.sh` | The image's startup script, patched to leave `galleries/` alone |
 | `kustomization.yaml` | Lists the above and builds the `piwigo-init-script` ConfigMap |
 
@@ -52,11 +52,49 @@ Piwigo has two ways in, and they can be mixed:
   Synchronize* picks up new files. Sync albums mirror the folders: you can't
   move photos between them inside Piwigo.
 
-### NAS folder at `galleries/` (read-only NFS)
+### NAS photos at `galleries/`: git-annex, through a bindfs sidecar
 
-`galleries-nfs.yml` is a static NFS PersistentVolume + PVC, mounted read-only
-at `/var/www/html/piwigo/galleries`. **Fill in `server` and `path` there
-before merging**; with the placeholders the pod can't start.
+The photos on the NAS are a git-annex repo (`/data/tank/pictures`): every
+file under `LR Exports` is a symlink into `.git/annex/objects` at the annex
+root. Mounting just `LR Exports` would leave every link pointing outside the
+mount, and Piwigo's sync can't follow them. So, as on the Immich VM:
+
+- `annex-nfs.yml` mounts the **whole annex** over NFS, read-only.
+- The `annex-view` sidecar (in `piwigo.yml`) mounts that at `/annex` and runs
+  `bindfs -o ro --resolve-symlinks --perms=a+rD "/annex/LR Exports" /view`.
+  The view shows the links as the real files, read-only and readable by
+  everyone, and shows nothing outside `LR Exports`.
+- `/view` is an `emptyDir` with `Bidirectional` mount propagation in the
+  sidecar and `HostToContainer` in the Piwigo container, mounted there at
+  `/var/www/html/piwigo/galleries`. So Piwigo's `galleries/` is the contents
+  of `LR Exports`.
+
+**What the sidecar is allowed to do.** It runs `privileged: true`: root, all
+capabilities, all host devices. Kubernetes requires a privileged container for
+`Bidirectional` propagation, and that also covers what FUSE needs
+(`/dev/fuse`, `CAP_SYS_ADMIN`), so there's nothing narrower to give it. What
+it runs is only Debian's bindfs (`images/bindfs`, built by
+`.github/workflows/bindfs-image.yml` to `ghcr.io/joshgordon/bindfs`), on a
+read-only NFS mount, with no network rules of its own beyond the pod's. The
+Piwigo container gets no extra privilege.
+
+**Ordering and shutdown.** The sidecar is a native sidecar (an init container
+with `restartPolicy: Always`, Kubernetes 1.29+, on by default; cobbler runs
+1.36). Piwigo starts only after its startup probe sees a FUSE mount on
+`/view`, so the image's init script and any sync always see the photos. On pod
+stop, Kubernetes stops Piwigo first, then the sidecar, which unmounts `/view`
+on SIGTERM so nothing is left mounted on the node. If bindfs dies, the sidecar
+exits and is restarted; at start it clears a dead FUSE mount on `/view` first.
+Piwigo's `galleries/` is a copy of the first mount (it started after it), so
+it keeps the dead one; its liveness probe (`ls galleries/`) then fails and
+Kubernetes restarts the Piwigo container onto the new mount, within about a
+minute. Don't run a sync while that's happening: a sync that finds
+`galleries/` empty or unreadable can drop the albums from Piwigo.
+
+Annex files whose content isn't on the NAS (dropped, or never fetched) stay
+broken symlinks in the view (bindfs shows them as unresolved links), and
+Piwigo's sync won't add them. bindfs resolves one level of link, which is how
+git-annex lays out locked files.
 
 The image's stock `/init-script.sh` runs with `set -e` and, at every start,
 does a recursive `setfacl` and `chown` over everything under
@@ -66,17 +104,23 @@ and the container never starts (checked: `cp: can't create
 '.../galleries/index.php': Read-only file system`, then s6 gives up); on a
 writable one it would re-own your photos. So `init-script/init-script.sh`, a
 copy of the 16.5.0 image's script with only those three steps told to skip
-`galleries/`, is mounted over it from a ConfigMap. When you bump the image
-tag, re-copy the script from the new image
-(`docker run --rm --entrypoint cat piwigo/piwigo:<tag> /init-script.sh`) and
-re-apply the changes (diff against the old copy).
+`galleries/`, is mounted over it from a ConfigMap. It still applies with the
+bindfs view. When you bump the image tag, re-copy the script from the new
+image (`docker run --rm --entrypoint cat piwigo/piwigo:<tag> /init-script.sh`)
+and re-apply the changes (diff against the old copy).
 
-Permissions: the files keep their NAS owners. Piwigo's nginx and php-fpm run
-as `nginx` (uid 100, gid 101) and switch users with the image's own groups,
-so a pod `supplementalGroups` doesn't reach them. Folders need to be readable
-and searchable by others (`chmod -R o+rX`), or owned by uid 100 / gid 101 on
-the NAS side. Piwigo writes thumbnails and sizes to `_data/` on the Longhorn
-volume, never into `galleries/`.
+Permissions: in the view, every file reads as world-readable (`--perms=a+rD`),
+so Piwigo's nginx/php-fpm user (uid 100, gid 101) can open it whatever its mode
+on the NAS. On the NFS side, though, bindfs reads as root, which the NAS maps
+to `nobody` if the export has `root_squash` (the default). Then the annex
+objects and folders must still be readable by others on the NAS, or the
+export needs `no_root_squash` (it's read-only) or `all_squash` with
+`anonuid`/`anongid` set to the annex owner (3000). Piwigo writes thumbnails and
+sizes to `_data/` on the Longhorn volume, never into `galleries/`.
+
+ZFS: an NFS export doesn't reach into child datasets. If `LR Exports` or
+`.git/annex` is its own dataset under `tank/pictures`, add `crossmnt` to the
+export (or export it separately) or it shows up empty.
 
 File and folder names: by default sync skips any name with characters other
 than `a-z A-Z 0-9 - _ .`, so spaces and accents are skipped. To allow them,
@@ -85,6 +129,9 @@ Editor*) one of the examples from Piwigo's `config_default.inc.php`, e.g.
 `$conf['sync_chars_regex'] = '/^[-_.\p{L}\p{N}\p{Z}()\[\]]+$/u';`
 (letters, digits and spaces in any language). The web uploader has no such
 limit.
+This still applies with the bindfs view: `LR Exports` itself is the
+`galleries/` root, so its own space doesn't matter, but every album folder
+and file name under it is checked.
 
 Export JPEGs for Piwigo rather than pointing it at the TIFF masters: browsers
 can't show TIFF, and every size Piwigo shows would have to be generated from

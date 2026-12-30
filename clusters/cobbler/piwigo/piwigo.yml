@@ -1,8 +1,9 @@
 ---
 # Everything Piwigo keeps lives on this volume: the Piwigo code (the image
 # copies it here on first start and on upgrades), local/config, plugins,
-# uploaded originals (upload/), sync galleries (galleries/) and generated
-# sizes (_data/). Longhorn volumes can be expanded in place when it fills.
+# uploaded originals (upload/) and generated sizes (_data/). Sync galleries
+# (galleries/) are the exception: a read-only view of the NAS, not on here.
+# Longhorn volumes can be expanded in place when it fills.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -92,6 +93,82 @@ spec:
               memory: 16Mi
             limits:
               memory: 64Mi
+        # Native sidecar (an init container with restartPolicy: Always):
+        # starts before Piwigo, and Piwigo starts only once its startup probe
+        # sees the view mounted; on pod stop it's stopped after Piwigo.
+        #
+        # The NAS photo tree is a git-annex repo, so every file under
+        # "LR Exports" is a symlink into .git/annex/objects at the annex root.
+        # This mounts the whole annex (annex-nfs.yml) read-only at /annex and
+        # puts a bindfs view of just "LR Exports" at /view with the symlinks
+        # resolved, read-only, and readable by everyone (--perms a+rD, so
+        # Piwigo's nginx user can read whatever the NAS modes are). /view is a
+        # shared emptyDir with Bidirectional propagation, so the FUSE mount
+        # shows up in the Piwigo container's galleries/.
+        #
+        # Privilege: Kubernetes only allows Bidirectional propagation in a
+        # privileged container, and privileged is also what gives it
+        # /dev/fuse and CAP_SYS_ADMIN for the mount. So this container is
+        # fully privileged (root, all capabilities, host devices). It has no
+        # network access of its own beyond the pod's Cilium policy, runs only
+        # Debian's bindfs, and mounts the NAS read-only. Piwigo itself gets
+        # only HostToContainer, which needs no privilege.
+        - name: annex-view
+          # Built from images/bindfs (Debian trixie's bindfs), amd64 + arm64.
+          image: ghcr.io/joshgordon/bindfs:1.0.0
+          restartPolicy: Always
+          securityContext:
+            privileged: true
+          env:
+            - name: SOURCE
+              value: /annex/LR Exports
+          command:
+            - sh
+            - -euc
+            - |
+              view=/view
+              # Is a FUSE mount the topmost thing at /view? (/view itself is
+              # the emptyDir's bind mount, which must never be unmounted.)
+              fuse_on_view() { grep -qE "^[^ ]+ $view fuse" /proc/self/mounts; }
+              # A crashed earlier run can leave a dead FUSE mount behind
+              # ("Transport endpoint is not connected"); clear it first.
+              while fuse_on_view; do umount -l "$view"; done
+              if [ ! -d "$SOURCE" ]; then
+                echo "$SOURCE not found on the NAS mount" >&2
+                exit 1
+              fi
+              unmount() { if fuse_on_view; then umount "$view" || umount -l "$view"; fi; }
+              bindfs -f -o ro --resolve-symlinks --perms=a+rD "$SOURCE" "$view" &
+              pid=$!
+              # Pod stop: unmount (bindfs then exits) so no mount is left
+              # behind on the node.
+              trap 'unmount; wait "$pid" || true; exit 0' TERM INT
+              status=0
+              wait "$pid" || status=$?
+              unmount
+              echo "bindfs exited with status $status" >&2
+              exit "$status"
+          volumeMounts:
+            - name: annex
+              mountPath: /annex
+              readOnly: true
+            - name: annex-view
+              mountPath: /view
+              mountPropagation: Bidirectional
+          startupProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - grep -qE '^[^ ]+ /view fuse' /proc/self/mounts && ls /view >/dev/null
+            periodSeconds: 2
+            failureThreshold: 30
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 128Mi
       containers:
         - name: piwigo
           # Official image (github.com/Piwigo/piwigo-docker): Alpine, nginx +
@@ -112,10 +189,13 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /var/www/html/piwigo
-            # NAS photos for folder sync (galleries-nfs.yml), read-only.
-            - name: galleries
+            # NAS photos for folder sync: the annex-view sidecar's bindfs
+            # view of "LR Exports", read-only. HostToContainer so the FUSE
+            # mount it makes after this mount exists still shows up here.
+            - name: annex-view
               mountPath: /var/www/html/piwigo/galleries
               readOnly: true
+              mountPropagation: HostToContainer
             # The image's startup script, patched to leave galleries/ alone;
             # the stock one aborts on a read-only mount there.
             - name: init-script
@@ -133,10 +213,17 @@ spec:
             tcpSocket:
               port: http
             periodSeconds: 10
+          # Restarts Piwigo if galleries/ stops answering. Piwigo starts after
+          # the sidecar has mounted, so its galleries/ holds that exact FUSE
+          # mount; if the sidecar restarts, Piwigo keeps the dead one ("Transport
+          # endpoint is not connected") until this restarts it onto the new one.
+          # nginx and php-fpm are supervised by s6 inside the container, and
+          # readiness still checks the port.
           livenessProbe:
-            tcpSocket:
-              port: http
+            exec:
+              command: ["ls", "/var/www/html/piwigo/galleries/"]
             periodSeconds: 20
+            timeoutSeconds: 10
             failureThreshold: 3
           resources:
             requests:
@@ -150,10 +237,14 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: piwigo-data-longhorn
-        - name: galleries
+        # The whole NAS annex (annex-nfs.yml); only annex-view mounts it.
+        - name: annex
           persistentVolumeClaim:
-            claimName: piwigo-galleries
+            claimName: piwigo-annex
             readOnly: true
+        # Holds nothing itself: annex-view mounts its bindfs view on top.
+        - name: annex-view
+          emptyDir: {}
         - name: init-script
           configMap:
             name: piwigo-init-script
