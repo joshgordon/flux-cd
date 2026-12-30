@@ -22,7 +22,7 @@ spec:
     spec:
       containers:
         - name: mariadb
-          image: docker.io/library/mariadb:12.3.4
+          image: docker.io/library/mariadb:13.1.2
           args:
             - --skip-name-resolve
             - --character-set-server=utf8mb4
