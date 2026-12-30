@@ -52,7 +52,7 @@ spec:
         # settings live in Piwigo's database, not here. To update: bump both
         # env values (sha256 of the release's OpenIdConnect.zip).
         - name: install-oidc-plugin
-          image: docker.io/curlimages/curl:8.11.1
+          image: docker.io/curlimages/curl:8.24.0
           securityContext:
             runAsUser: 0 # chown to PIWIGO_UID
           env:
