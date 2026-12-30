@@ -23,8 +23,8 @@ spec:
     - hard
     - nfsvers=4.1
   nfs:
-    server: FILL-IN-NAS-ADDRESS # e.g. the NAS's IP on the LAN
-    path: /FILL-IN/EXPORT/PATH # the exported folder that holds the albums
+    server: 10.3.14.61
+    path: "/data/tank/pictures/LR Exports"
     readOnly: true
   claimRef:
     namespace: piwigo
