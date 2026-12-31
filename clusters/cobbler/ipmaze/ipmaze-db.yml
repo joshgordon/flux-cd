@@ -1,0 +1,53 @@
+---
+# Database on the shared CNPG cluster. The credentials live in OpenBao: this
+# copy sets the Postgres role's password, and the IPMaze pod reads the same
+# path through the agent injector (ipmaze.yml).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: ipmaze-db-creds
+  namespace: postgres
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: openbao
+  target:
+    name: ipmaze-db-creds
+    template:
+      type: kubernetes.io/basic-auth
+  data:
+    - secretKey: username
+      remoteRef:
+        key: external-secrets/db/ipmaze
+        property: username
+    - secretKey: password
+      remoteRef:
+        key: external-secrets/db/ipmaze
+        property: password
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: shared-ipmaze
+  namespace: postgres
+spec:
+  cluster:
+    name: shared
+  name: ipmaze
+  ensure: present
+  login: true
+  passwordSecret:
+    name: ipmaze-db-creds
+  databaseRoleReclaimPolicy: retain
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: shared-ipmaze
+  namespace: postgres
+spec:
+  cluster:
+    name: shared
+  name: ipmaze
+  owner: ipmaze

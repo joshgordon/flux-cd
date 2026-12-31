@@ -1,0 +1,155 @@
+---
+# IPMaze: IP address management. Internal gateway only. See README.md.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ipmaze
+  labels:
+    gateway.joshgordon.net/internal: "true"
+    cnpg.joshgordon.net/shared: "true"
+---
+# The OpenBao role (terraform/environments/cobbler/main.tf) is bound to this.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ipmaze
+  namespace: ipmaze
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: ipmaze
+  name: ipmaze
+  namespace: ipmaze
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ipmaze
+  # Migrations run at startup, and an older release won't start on a newer
+  # schema, so never run two versions side by side.
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: ipmaze
+        ingress.joshgordon.net/gateway: "true"
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "ipmaze-role"
+        # The injector's default address is the in-cluster service, but
+        # OpenBao's certificate only names vault.cobbler.gordns.net.
+        vault.hashicorp.com/tls-server-name: "vault.cobbler.gordns.net"
+        # Static secrets: write them once at start, no renewal sidecar.
+        vault.hashicorp.com/agent-pre-populate-only: "true"
+        vault.hashicorp.com/agent-inject-secret-env: "secret/data/ipmaze/conf"
+        # The trailing dot on the Postgres host skips the pod's DNS search
+        # list, whose last domain answers unknown names with an empty NOERROR.
+        vault.hashicorp.com/agent-inject-template-env: |
+          {{- with secret "secret/data/ipmaze/conf" }}
+          export SECRET_KEY='{{ .Data.data.secret_key }}'
+          {{- end }}
+          {{- with secret "secret/data/external-secrets/db/ipmaze" }}
+          export DATABASE_URL='postgresql://{{ .Data.data.username }}:{{ .Data.data.password }}@shared-rw.postgres.svc.cluster.local.:5432/ipmaze?sslmode=require'
+          {{- end }}
+    spec:
+      serviceAccountName: ipmaze
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ipmaze
+          image: ghcr.io/amaze-labs/ipmaze:3.29.0
+          # The image's own command, after loading the injected secrets.
+          # Releases after 3.29.0 can read them from files (SECRET_KEY_FILE,
+          # DATABASE_URL_FILE), which would make this override unnecessary.
+          command:
+            - /bin/sh
+            - -c
+            - |
+              . /vault/secrets/env
+              exec uvicorn main:app --host 0.0.0.0 --port 8000 --workers 1 --proxy-headers
+          env:
+            - name: PUBLIC_BASE_URL
+              value: https://ipmaze.cobbler.gordns.net
+            - name: COOKIE_SECURE
+              value: "true"
+            # The gateway's Envoy connects from the nodes' pod CIDRs
+            # (10.0.<n>.0/24). Not 10.0.0.0/8: that includes the LAN, and
+            # LAN clients' real addresses would be skipped as proxies.
+            - name: FORWARDED_ALLOW_IPS
+              value: 10.0.0.0/16
+            # Needed to create the first account. Set to "false" afterwards.
+            - name: REGISTRATION_ENABLED
+              value: "true"
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          # /health returns 503 when Postgres is unreachable, so it gates
+          # traffic but doesn't restart the pod.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app: ipmaze
+  name: ipmaze
+  namespace: ipmaze
+spec:
+  ports:
+    - name: http
+      port: 80
+      protocol: TCP
+      targetPort: http
+  selector:
+    app: ipmaze
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ipmaze
+  namespace: ipmaze
+spec:
+  parentRefs:
+    - name: internal
+      namespace: internal-gateway
+      sectionName: https
+  hostnames:
+    - ipmaze.cobbler.gordns.net
+  rules:
+    - backendRefs:
+        - name: ipmaze
+          port: 80
