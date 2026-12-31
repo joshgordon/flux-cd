@@ -232,7 +232,7 @@ spec:
             limits:
               # php.ini in the image sets memory_limit=512M per request, and
               # resizing large scans with ImageMagick can spike.
-              memory: 2Gi
+              memory: 3Gi
       volumes:
         - name: data
           persistentVolumeClaim:
