@@ -1,0 +1,21 @@
+---
+# One instance and no backups: nothing in here is worth keeping. CNPG creates
+# the `authentik` role and database, and generates the password itself, in the
+# Secret `authentik-dev-pg-app`.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: authentik-dev-pg
+  namespace: authentik-dev
+spec:
+  instances: 1
+  # With a single instance, the default PodDisruptionBudget would stop kured
+  # from ever draining its node.
+  enablePDB: false
+  storage:
+    storageClass: local-path
+    size: 5Gi
+  bootstrap:
+    initdb:
+      database: authentik
+      owner: authentik

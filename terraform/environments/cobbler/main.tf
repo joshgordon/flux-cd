@@ -79,3 +79,20 @@ module "monitoring_secret_store_vault_role" {
     },
   ]
 }
+
+# Backs the OpenBao agent injector on the dev Authentik's server and worker
+# pods (see clusters/cobbler/authentik-dev), which read their secret key from
+# this path.
+module "authentik_dev_vault_role" {
+  source = "../../modules/vault-k8s-app-role"
+
+  app_name  = "authentik-dev"
+  namespace = "authentik-dev"
+
+  policy_rules = [
+    {
+      path         = "secret/data/authentik-dev/conf"
+      capabilities = ["read"]
+    },
+  ]
+}

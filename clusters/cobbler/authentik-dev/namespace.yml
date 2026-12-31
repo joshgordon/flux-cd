@@ -1,0 +1,9 @@
+---
+# A throwaway Authentik for trying things out, separate from the real one in
+# clusters/cobbler/authentik. Internal gateway only. See README.md.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: authentik-dev
+  labels:
+    gateway.joshgordon.net/internal: "true"
