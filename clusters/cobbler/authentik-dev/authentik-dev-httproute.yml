@@ -11,6 +11,7 @@ spec:
       sectionName: https
   hostnames:
     - auth-dev.cobbler.gordns.net
+    - external-auth.cobbler.gordns.net
   rules:
     - backendRefs:
         - name: authentik-dev-server
