@@ -100,3 +100,24 @@ module "authentik_dev_vault_role" {
     },
   ]
 }
+
+# Backs the OpenBao agent injector on the IPMaze pod (see
+# clusters/cobbler/ipmaze), which reads its session key and database
+# credentials from these paths.
+module "ipmaze_vault_role" {
+  source = "../../modules/vault-k8s-app-role"
+
+  app_name  = "ipmaze"
+  namespace = "ipmaze"
+
+  policy_rules = [
+    {
+      path         = "secret/data/ipmaze/conf"
+      capabilities = ["read"]
+    },
+    {
+      path         = "secret/data/external-secrets/db/ipmaze"
+      capabilities = ["read"]
+    },
+  ]
+}
