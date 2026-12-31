@@ -7,3 +7,4 @@ metadata:
   name: authentik-dev
   labels:
     gateway.joshgordon.net/internal: "true"
+    cnpg.joshgordon.net/shared: "true"

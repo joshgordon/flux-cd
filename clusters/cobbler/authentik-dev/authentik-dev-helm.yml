@@ -29,8 +29,8 @@ spec:
         name: authentik
       version: 2026.11.1
   interval: 1m0s
-  # The pods can't start until the OpenBao role is approved and the database is
-  # up, so keep retrying the first install.
+  # The pods can't start until the OpenBao role is approved and the database
+  # exists, so keep retrying the first install.
   install:
     remediation:
       retries: -1
@@ -48,9 +48,9 @@ spec:
 
     authentik:
       postgresql:
-        host: authentik-dev-pg-rw.authentik-dev.svc.cluster.local
-        name: authentik
-        user: authentik
+        host: shared-rw.postgres.svc.cluster.local
+        name: authentik-dev
+        user: authentik-dev
         port: 5432
 
     postgresql:
@@ -63,21 +63,23 @@ spec:
         # The injector's default address is the in-cluster service, but
         # OpenBao's certificate only names vault.cobbler.gordns.net.
         vault.hashicorp.com/tls-server-name: "vault.cobbler.gordns.net"
-        # Static secret: write it once at start, no renewal sidecar.
+        # Static secrets: write them once at start, no renewal sidecar.
         vault.hashicorp.com/agent-pre-populate-only: "true"
         vault.hashicorp.com/agent-inject-secret-secret_key: "secret/data/authentik-dev/conf"
         vault.hashicorp.com/agent-inject-template-secret_key: |
           {{- with secret "secret/data/authentik-dev/conf" -}}
           {{- .Data.data.secret_key -}}
           {{- end -}}
+        vault.hashicorp.com/agent-inject-secret-db_password: "secret/data/external-secrets/db/authentik-dev"
+        vault.hashicorp.com/agent-inject-template-db_password: |
+          {{- with secret "secret/data/external-secrets/db/authentik-dev" -}}
+          {{- .Data.data.password -}}
+          {{- end -}}
       env:
         - name: AUTHENTIK_SECRET_KEY
           value: file:///vault/secrets/secret_key
         - name: AUTHENTIK_POSTGRESQL__PASSWORD
-          valueFrom:
-            secretKeyRef:
-              name: authentik-dev-pg-app
-              key: password
+          value: file:///vault/secrets/db_password
       volumes:
         - name: media
           persistentVolumeClaim:
