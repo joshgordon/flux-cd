@@ -59,7 +59,7 @@ spec:
         ingress.joshgordon.net/gateway: "true"
     spec:
       containers:
-        - image: ghcr.io/theduffman85/crowdsec-web-ui:2026.12.16
+        - image: ghcr.io/theduffman85/crowdsec-web-ui:2027.1.1
           name: crowdsec-web-ui
           resources: {}
           env:
